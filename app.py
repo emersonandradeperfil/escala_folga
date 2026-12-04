@@ -168,11 +168,6 @@ def definir_status_dia_funcionario(
     ator_id: str,
     ciclo_id: str | None = None,
 ) -> dict:
-    """
-    Define o status de um dia para o funcionário.
-    Dias sem registro são considerados 'trabalho' por padrão; se já houver documento,
-    atualiza o status para manter o histórico consistente.
-    """
     func_id = str(funcionario["_id"])
     existente = col_escalas.find_one({"funcionario_id": func_id, "data": data})
     if existente:
@@ -212,18 +207,11 @@ def definir_status_dia_funcionario(
 
 
 def obter_status_efetivo_dia(funcionario_id: str, data: str) -> str:
-    """
-    Regra padrão: se não houver marcação (F, FF, FE, FA, HE...) no dia, é 'trabalho'.
-    """
     esc = col_escalas.find_one({"funcionario_id": funcionario_id, "data": data})
     return esc.get("status", "trabalho") if esc else "trabalho"
 
 
 def contar_cobertura_dia(data: str, turno: str | None = None, setor: str | None = None) -> int:
-    """
-    Conta quantos funcionários ativos do turno/setor estão trabalhando no dia
-    (lembrando que dias sem exceção marcada são 'trabalho' por padrão).
-    """
     filtro_perf = {"papel": "funcionario", "ativo": {"$ne": False}}
     if turno:
         filtro_perf["turno"] = turno
@@ -278,7 +266,7 @@ def status():
 
 
 # ============================================================================
-# AUTENTICAÇÃO (MATRÍCULA FUNCIONÁRIO / LOGIN + SENHA ADMIN)
+# AUTENTICAÇÃO
 # ============================================================================
 
 @app.route("/api/auth/matricula", methods=["POST"])
@@ -350,7 +338,6 @@ def listar_perfis():
         docs = [serializar_doc(d) for d in col_perfil.find({}).sort("nome", ASCENDING)]
         return jsonify({"total": len(docs), "perfis": docs}), 200
 
-    # Funcionário vê apenas colegas ativos (papel='funcionario') para solicitação de troca
     filtro = {"papel": "funcionario", "ativo": {"$ne": False}}
     projecao = {
         "nome": 1,
@@ -544,7 +531,7 @@ def remover_feriado(feriado_id: str):
 
 
 # ============================================================================
-# CICLOS (RASCUNHO / PUBLICADO / COBERTURA MÍNIMA)
+# CICLOS
 # ============================================================================
 
 @app.route("/api/ciclos", methods=["GET"])
@@ -650,8 +637,51 @@ def atualizar_ciclo(ciclo_id: str):
 
 
 # ============================================================================
-# ESCALAS (DIA SEM MARCAÇÃO = 'trabalho' POR PADRÃO)
+# ESCALAS (PÚBLICA SOMENTE LEITURA + AUTENTICADAS)
 # ============================================================================
+
+@app.route("/api/escalas/publica", methods=["GET"])
+def escala_publica():
+    """
+    Visualização geral da escala de funcionários ativos (somente leitura).
+    """
+    data_inicio = str(request.args.get("data_inicio", "")).strip()
+    data_fim = str(request.args.get("data_fim", "")).strip()
+    ano = str(request.args.get("ano", "")).strip()
+
+    funcionarios = [
+        serializar_doc(d)
+        for d in col_perfil.find(
+            {"papel": "funcionario", "ativo": {"$ne": False}},
+            {"nome": 1, "matricula": 1, "turno": 1, "horario": 1, "setor": 1},
+        ).sort("nome", ASCENDING)
+    ]
+
+    filtro_esc = {}
+    if data_inicio or data_fim:
+        filtro_esc["data"] = {}
+        if data_inicio:
+            filtro_esc["data"]["$gte"] = data_inicio
+        if data_fim:
+            filtro_esc["data"]["$lte"] = data_fim
+
+    escalas = [
+        serializar_doc(d)
+        for d in col_escalas.find(
+            filtro_esc,
+            {"funcionario_id": 1, "data": 1, "status": 1, "turno": 1, "horario": 1},
+        )
+    ]
+
+    filtro_fer = {"data": {"$regex": f"^{ano}-"}} if ano else {}
+    feriados = [serializar_doc(d) for d in col_feriados.find(filtro_fer).sort("data", ASCENDING)]
+
+    return jsonify({
+        "funcionarios": funcionarios,
+        "escalas": escalas,
+        "feriados": feriados,
+    }), 200
+
 
 @app.route("/api/escalas", methods=["GET"])
 @exigir_usuario
@@ -687,10 +717,6 @@ def listar_escalas():
 @app.route("/api/escalas/disponibilidade", methods=["GET"])
 @exigir_admin
 def consultar_disponibilidade_colega():
-    """
-    Retorna a escala dia a dia de um colaborador em um intervalo (padrão: mês da data_ref),
-    destacando dias em que ele está trabalhando (disponível para troca) vs. dias com ausência.
-    """
     funcionario_id = str(request.args.get("funcionario_id", "")).strip()
     if not funcionario_id:
         return jsonify({"erro": "Informe 'funcionario_id'."}), 400
@@ -755,9 +781,6 @@ def consultar_disponibilidade_colega():
 @app.route("/api/escalas/celula", methods=["PUT"])
 @exigir_admin
 def salvar_celula_escala():
-    """
-    Define o código de um funcionário numa data específica.
-    """
     u = request.usuario_atual
     dados = request.get_json(silent=True) or {}
     funcionario_id = str(dados.get("funcionario_id", "")).strip()
@@ -789,10 +812,6 @@ def salvar_celula_escala():
 @app.route("/api/escalas/lote", methods=["POST"])
 @exigir_admin
 def salvar_escala_lote():
-    """
-    Lança ou limpa (voltando para 'trabalho') um status para um funcionário
-    em um intervalo de datas [data_inicio .. data_fim] de uma só vez.
-    """
     u = request.usuario_atual
     dados = request.get_json(silent=True) or {}
     funcionario_id = str(dados.get("funcionario_id", "")).strip()
@@ -1167,16 +1186,11 @@ def decidir_solicitacao(solicitacao_id: str):
                     return jsonify({"erro": "Colaborador selecionado para troca não encontrado."}), 404
 
                 if data_troca and data_troca != data_alvo:
-                    # Troca bilateral entre dois dias:
-                    # data_alvo: solicitante folga (F) e colega assume (trabalho)
-                    # data_troca: solicitante assume (trabalho) e colega folga (F)
                     definir_status_dia_funcionario(func_sol, data_alvo, "F", admin_id)
                     definir_status_dia_funcionario(func_col, data_alvo, "trabalho", admin_id)
                     definir_status_dia_funcionario(func_sol, data_troca, "trabalho", admin_id)
                     definir_status_dia_funcionario(func_col, data_troca, "F", admin_id)
                 else:
-                    # Troca de turno no mesmo dia (data_alvo):
-                    # solicitante ganha folga (F) e colega cobre (trabalho)
                     definir_status_dia_funcionario(func_sol, data_alvo, "F", admin_id)
                     definir_status_dia_funcionario(func_col, data_alvo, "trabalho", admin_id)
 
@@ -1186,7 +1200,6 @@ def decidir_solicitacao(solicitacao_id: str):
                 sol["data_troca"] = data_troca
 
             elif data_troca:
-                # Troca de folga entre duas datas do próprio solicitante
                 st_alvo = obter_status_efetivo_dia(sol["solicitante_id"], data_alvo)
                 st_troca = obter_status_efetivo_dia(sol["solicitante_id"], data_troca)
                 if st_alvo == st_troca:

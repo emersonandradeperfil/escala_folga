@@ -18,6 +18,7 @@
       --weekend: #ffffff;
       --holiday-bg: #fee2e2;
       --holiday-head: #dc2626;
+      --c-trab: #e0f2fe;
       --c-f: #e2e8f0;
       --c-ff: #bae6fd;
       --c-fe: #86efac;
@@ -52,9 +53,10 @@
       }
     }
     .header-inner {
-      max-width: 1200px;
+      max-width: 1360px;
       margin: 0 auto;
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
       gap: 10px;
@@ -64,6 +66,33 @@
       font-weight: 800;
       color: #0f172a;
     }
+    .header-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+    }
+    @media (min-width: 640px) {
+      .header-actions { width: auto; }
+    }
+    .matricula-form {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex: 1 1 auto;
+    }
+    .matricula-form input {
+      width: 140px;
+      min-width: 110px;
+      padding: 6px 10px;
+      height: 32px;
+      font-size: 0.84rem;
+    }
+    @media (min-width: 640px) {
+      .matricula-form input { width: 165px; }
+    }
+
     .icon-btn {
       background: var(--surface);
       border: 1px solid var(--border);
@@ -112,36 +141,31 @@
     }
     .btn.sm { min-height: 32px; padding: 5px 10px; font-size: 0.8rem; }
 
-    .login-wrapper {
-      max-width: 440px;
-      margin: 32px auto;
-      padding: 0 14px;
-    }
     .card {
       background: var(--surface);
       border: 1px solid var(--border-light);
       border-radius: 12px;
-      padding: 16px;
+      padding: 14px;
       box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
       min-width: 0;
       width: 100%;
     }
     @media (min-width: 768px) {
-      .card { padding: 22px; }
+      .card { padding: 20px; }
     }
     .card h2, .card h3 {
       margin: 0 0 8px;
       color: #0f172a;
-      font-size: 1.08rem;
+      font-size: 1.05rem;
     }
-    .muted { color: var(--muted); font-size: 0.86rem; }
+    .muted { color: var(--muted); font-size: 0.84rem; }
     .form-stack { display: grid; gap: 12px; margin-top: 12px; }
 
     .container {
       width: 100%;
-      max-width: 1200px;
+      max-width: 1360px;
       margin: 14px auto;
-      padding: 0 14px;
+      padding: 0 12px;
       display: grid;
       gap: 14px;
       min-width: 0;
@@ -149,12 +173,121 @@
     @media (min-width: 768px) {
       .container { padding: 0 20px; gap: 16px; }
     }
+
+    .toolbar-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .period-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .year-nav {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-weight: 800;
+      font-size: 0.96rem;
+    }
+
     .holiday-line {
       color: var(--holiday-head);
       font-size: 0.84rem;
       font-weight: 600;
       word-break: break-word;
     }
+
+    .matrix-wrap {
+      width: 100%;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      border: 1px solid var(--border-light);
+      border-radius: 10px;
+      background: #fff;
+    }
+    table.escala-table {
+      width: max-content;
+      min-width: 100%;
+      border-collapse: collapse;
+      font-size: 0.8rem;
+    }
+    table.escala-table th,
+    table.escala-table td {
+      border: 1px solid var(--border-light);
+      padding: 6px 5px;
+      text-align: center;
+      white-space: nowrap;
+    }
+    table.escala-table thead th {
+      background: #f8fafc;
+      color: #0f172a;
+      font-weight: 700;
+      position: sticky;
+      top: 0;
+      z-index: 2;
+    }
+    table.escala-table th.col-colab,
+    table.escala-table td.col-colab {
+      position: sticky;
+      left: 0;
+      z-index: 3;
+      text-align: left;
+      background: #ffffff;
+      min-width: 155px;
+      max-width: 195px;
+      box-shadow: 2px 0 5px rgba(15, 23, 42, 0.05);
+    }
+    table.escala-table thead th.col-colab {
+      z-index: 4;
+      background: #f1f5f9;
+    }
+    .colab-nome {
+      display: block;
+      font-weight: 700;
+      color: #0f172a;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .colab-sub {
+      display: block;
+      font-size: 0.7rem;
+      color: var(--muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .day-th {
+      min-width: 34px;
+      line-height: 1.15;
+    }
+    .day-th .dow-lbl {
+      display: block;
+      font-size: 0.64rem;
+      font-weight: 600;
+      color: var(--muted);
+    }
+    .day-th.holiday {
+      background: var(--holiday-bg) !important;
+      color: var(--holiday-head) !important;
+    }
+
+    .cell-status {
+      min-width: 34px;
+      font-weight: 700;
+      font-size: 0.74rem;
+      background: #fff;
+    }
+    .cell-status.holiday { background: var(--holiday-bg); }
+    .cell-status.code-F, .cell-status.code-folga { background: var(--c-f); }
+    .cell-status.code-FF { background: var(--c-ff); }
+    .cell-status.code-FE, .cell-status.code-ferias { background: var(--c-fe); }
+    .cell-status.code-FA { background: var(--c-fa); }
+    .cell-status.code-HE, .cell-status.code-hora_extra { background: var(--c-he); }
 
     .emp-grid {
       display: grid;
@@ -300,20 +433,47 @@
   <header>
     <div class="header-inner">
       <span class="app-title">Escala</span>
-      <div>
+
+      <div class="header-actions">
+        <form id="form-matricula-header" class="matricula-form">
+          <input id="inp-matricula-header" placeholder="Nº matrícula" autocomplete="off" />
+          <button type="submit" class="btn sm">Acessar</button>
+        </form>
         <button type="button" class="btn sm" id="btn-abrir-admin">Admin</button>
-        <button type="button" class="btn secondary sm" id="btn-sair" style="display:none;">Sair</button>
+        <button type="button" class="btn sm" id="btn-sair" style="display:none;">Sair</button>
       </div>
     </div>
   </header>
 
-  <section id="view-home" class="login-wrapper">
+  <section id="view-geral" class="container">
     <div class="card">
-      <h2>Consultar escala</h2>
-      <form id="form-matricula" class="form-stack">
-        <input id="inp-matricula" placeholder="Nº de matrícula" required autocomplete="off" />
-        <button type="submit" class="btn">Acessar escala</button>
-      </form>
+      <div class="toolbar-row" style="margin-bottom: 8px;">
+        <!-- <h3 style="margin:0;">Escala geral da equipe (somente visualização)</h3> -->
+        <div class="period-controls">
+          <div class="year-nav">
+            <button type="button" class="icon-btn" id="pub-ano-ant">&lt;</button>
+            <span id="pub-lbl-ano">2026</span>
+            <button type="button" class="icon-btn" id="pub-ano-prox">&gt;</button>
+          </div>
+          <select id="pub-sel-mes" style="width:auto; padding:5px 10px; height:32px; font-size:0.82rem;"></select>
+        </div>
+      </div>
+
+      <div class="holiday-line" id="holiday-line-pub" style="margin-bottom: 10px;"></div>
+
+      <div class="matrix-wrap" id="pub-matrix-wrap">
+        <div id="pub-lista-escalas" style="padding:12px;"><p class="muted">Carregando escala...</p></div>
+      </div>
+
+      <div class="legend-row" aria-label="Legenda de situações">
+        <!-- <span class="legend-item"><span class="legend-swatch trab"></span>T (Trabalho · padrão)</span> -->
+        <span class="legend-item"><span class="legend-swatch f"></span>Folga</span>
+        <span class="legend-item"><span class="legend-swatch ff"></span>Feriado</span>
+        <span class="legend-item"><span class="legend-swatch fe"></span>Férias</span>
+        <span class="legend-item"><span class="legend-swatch fa"></span>Aniversário)</span>
+        <span class="legend-item"><span class="legend-swatch he"></span>Hora Extra</span>
+        <span class="legend-item"><span class="legend-swatch hol"></span>Feriado</span>
+      </div>
     </div>
   </section>
 
@@ -393,6 +553,7 @@
       "Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
       "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"
     ];
+    const DOW_CURTO = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
 
     const STATUS_INFO = {
       trabalho: { curto: "Trab.", extenso: "Trabalho" },
@@ -424,9 +585,18 @@
       escalas: [],
       feriados: [],
       solicitacoes: [],
+      pubFuncionarios: [],
+      pubEscalas: [],
+      pubFeriados: [],
     };
 
     const $ = (id) => document.getElementById(id);
+
+    function preencherSelectMeses() {
+      $("pub-sel-mes").innerHTML = MESES.map((m, i) =>
+        `<option value="${i}" ${i === state.mes ? "selected" : ""}>${m}</option>`
+      ).join("");
+    }
 
     function formatarDataBr(iso) {
       if (!iso) return "-";
@@ -435,6 +605,13 @@
       if (partes.length !== 3) return iso;
       const [ano, mes, dia] = partes;
       return `${dia}/${mes}/${ano}`;
+    }
+
+    function formatarLinhaFeriados(feriadosDoMes) {
+      if (!feriadosDoMes.length) return "";
+      return "Feriados: " + feriadosDoMes
+        .map((f) => `${String(f.data).slice(8, 10)} ${f.nome}`)
+        .join(" - ");
     }
 
     function formatarSituacao(status) {
@@ -477,8 +654,9 @@
         return;
       }
 
-      $("view-home").style.display = p ? "none" : "block";
+      $("view-geral").style.display = p ? "none" : "grid";
       $("view-funcionario").style.display = p ? "grid" : "none";
+      $("form-matricula-header").style.display = p ? "none" : "flex";
       $("btn-abrir-admin").style.display = p ? "none" : "inline-block";
       $("btn-sair").style.display = p ? "inline-block" : "none";
 
@@ -489,7 +667,110 @@
         state.diaSelecionado = hojeIso();
         $("sol-data-troca").min = hojeIso();
         await carregarDadosFuncionario();
+      } else {
+        await carregarEscalaGeral();
       }
+    }
+
+    async function carregarEscalaGeral() {
+      $("pub-lbl-ano").textContent = state.ano;
+      $("pub-sel-mes").value = String(state.mes);
+
+      const inicio = `${state.ano}-${String(state.mes + 1).padStart(2, "0")}-01`;
+      const totalDias = new Date(state.ano, state.mes + 1, 0).getDate();
+      const fim = `${state.ano}-${String(state.mes + 1).padStart(2, "0")}-${String(totalDias).padStart(2, "0")}`;
+
+      try {
+        const res = await fetch(`/api/escalas/publica?data_inicio=${inicio}&data_fim=${fim}&ano=${state.ano}`);
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.erro || "Falha ao carregar escala geral.");
+
+        state.pubFuncionarios = data.funcionarios || [];
+        state.pubEscalas = data.escalas || [];
+        state.pubFeriados = data.feriados || [];
+      } catch (_) {
+        state.pubFuncionarios = [];
+        state.pubEscalas = [];
+        state.pubFeriados = [];
+      }
+
+      const prefixo = `${state.ano}-${String(state.mes + 1).padStart(2, "0")}-`;
+      const doMes = state.pubFeriados.filter((f) => f.data.startsWith(prefixo));
+      $("holiday-line-pub").textContent = formatarLinhaFeriados(doMes);
+
+      renderEscalaGeral();
+    }
+
+    function renderEscalaGeral() {
+      const box = $("pub-lista-escalas");
+      if (!state.pubFuncionarios.length) {
+        box.innerHTML = `<p class="muted">Nenhuma escala disponível para visualização no momento.</p>`;
+        return;
+      }
+
+      const totalDias = new Date(state.ano, state.mes + 1, 0).getDate();
+      const setFer = new Set(state.pubFeriados.map((f) => f.data));
+      const mapaEsc = {};
+      for (const e of state.pubEscalas) {
+        mapaEsc[`${e.funcionario_id}|${e.data}`] = e;
+      }
+
+      const diasArr = Array.from({ length: totalDias }, (_, i) => {
+        const dia = i + 1;
+        const iso = `${state.ano}-${String(state.mes + 1).padStart(2, "0")}-${String(dia).padStart(2, "0")}`;
+        const dow = new Date(state.ano, state.mes, dia).getDay();
+        return { dia, iso, dowLbl: DOW_CURTO[dow], isHol: setFer.has(iso) };
+      });
+
+      const thDias = diasArr.map((d) => `
+        <th class="day-th ${d.isHol ? "holiday" : ""}" title="${formatarDataBr(d.iso)}">
+          <span>${d.dia}</span>
+          <span class="dow-lbl">${d.dowLbl}</span>
+        </th>
+      `).join("");
+
+      const tbodyRows = state.pubFuncionarios.map((func) => {
+        const subInfo = [
+          func.matricula ? `Mat. ${func.matricula}` : null,
+          func.turno || null,
+          func.horario || null,
+        ].filter(Boolean).join(" · ");
+
+        const tds = diasArr.map((d) => {
+          const esc = mapaEsc[`${func.id}|${d.iso}`];
+          const st = esc ? esc.status : "trabalho";
+          const sigla = ["F", "FF", "FE", "FA"].includes(st) ? st : (st === "hora_extra" ? "HE" : "T");
+          const cls = [
+            "cell-status",
+            d.isHol ? "holiday" : "",
+            sigla !== "T" ? `code-${st}` : "",
+          ].filter(Boolean).join(" ");
+
+          return `<td class="${cls}" title="${func.nome} · ${formatarDataBr(d.iso)}: ${formatarSituacao(st)}">${sigla}</td>`;
+        }).join("");
+
+        return `
+          <tr>
+            <td class="col-colab" title="${func.nome}">
+              <span class="colab-nome">${func.nome}</span>
+              <span class="colab-sub">${subInfo || "-"}</span>
+            </td>
+            ${tds}
+          </tr>
+        `;
+      }).join("");
+
+      box.innerHTML = `
+        <table class="escala-table">
+          <thead>
+            <tr>
+              <th class="col-colab">Colaborador</th>
+              ${thDias}
+            </tr>
+          </thead>
+          <tbody>${tbodyRows}</tbody>
+        </table>
+      `;
     }
 
     async function carregarDadosFuncionario() {
@@ -522,10 +803,7 @@
     function atualizarLinhaFeriados() {
       const prefixo = `${state.ano}-${String(state.mes + 1).padStart(2, "0")}-`;
       const doMes = state.feriados.filter((f) => f.data.startsWith(prefixo));
-      const el = $("holiday-line-emp");
-      el.textContent = doMes.length
-        ? "Feriados: " + doMes.map((f) => `${formatarDataBr(f.data)} – ${f.nome}`).join(" · ")
-        : "";
+      $("holiday-line-emp").textContent = formatarLinhaFeriados(doMes);
     }
 
     function popularSelectColegas() {
@@ -597,7 +875,6 @@
         if (setFer.has(iso)) btn.classList.add("holiday");
         if (iso === state.diaSelecionado) btn.classList.add("selected");
 
-        // Dia sem marcação (F, FF, FE, FA, HE...) é dia de trabalho por padrão
         const st = esc ? esc.status : "trabalho";
         btn.classList.add(`code-${st}`);
         const rotulo = STATUS_INFO[st]?.curto || st;
@@ -648,16 +925,34 @@
       } catch (err) { toast(err.message); }
     };
 
-    $("form-matricula").addEventListener("submit", async (e) => {
+    $("form-matricula-header").addEventListener("submit", async (e) => {
       e.preventDefault();
+      const mat = $("inp-matricula-header").value.trim();
+      if (!mat) {
+        toast("Informe o número de matrícula.");
+        return;
+      }
       try {
         const res = await api("/api/auth/matricula", {
           method: "POST",
-          body: JSON.stringify({ matricula: $("inp-matricula").value }),
+          body: JSON.stringify({ matricula: mat }),
         });
-        $("inp-matricula").value = "";
+        $("inp-matricula-header").value = "";
         salvarSessao(res.perfil);
       } catch (err) { toast(err.message); }
+    });
+
+    $("pub-ano-ant").addEventListener("click", () => {
+      state.ano--;
+      carregarEscalaGeral();
+    });
+    $("pub-ano-prox").addEventListener("click", () => {
+      state.ano++;
+      carregarEscalaGeral();
+    });
+    $("pub-sel-mes").addEventListener("change", (e) => {
+      state.mes = Number(e.target.value) || 0;
+      carregarEscalaGeral();
     });
 
     $("btn-abrir-admin").addEventListener("click", () => {
@@ -732,6 +1027,7 @@
       } catch (err) { toast(err.message); }
     });
 
+    preencherSelectMeses();
     atualizarInterface();
   </script>
 </body>
