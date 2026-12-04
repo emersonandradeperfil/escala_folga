@@ -1,0 +1,1075 @@
+"""
+API de Operação de Equipes e Escalas - escala_db (Flask + MongoDB)
+Coleções: perfil, ciclos, escalas, solicitacoes, auditoria, feriados
+"""
+
+from datetime import datetime, timezone
+from functools import wraps
+import os
+from bson import ObjectId
+from bson.errors import InvalidId
+from dotenv import load_dotenv
+from flask import Flask, jsonify, request, send_from_directory
+from pymongo import MongoClient, ASCENDING, DESCENDING
+from pymongo.errors import ConfigurationError
+from werkzeug.security import generate_password_hash, check_password_hash
+
+load_dotenv()
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+
+app = Flask(__name__)
+
+MONGO_URI = os.getenv("MONGO_URI", "mongodb://localhost:27017/escala_db")
+
+client = MongoClient(MONGO_URI)
+try:
+    db = client.get_default_database()
+except ConfigurationError:
+    db = client["escala_db"]
+
+DB_NAME = db.name
+
+col_perfil = db["perfil"]
+col_ciclos = db["ciclos"]
+col_escalas = db["escalas"]
+col_solicitacoes = db["solicitacoes"]
+col_auditoria = db["auditoria"]
+col_feriados = db["feriados"]
+
+STATUS_ESCALA_VALIDOS = {
+    "trabalho", "folga", "F", "FF", "FE", "FA",
+    "feriado", "ferias", "atestado", "hora_extra"
+}
+TIPOS_SOLICITACAO_VALIDOS = {"folga", "troca"}
+STATUS_SOLICITACAO_VALIDOS = {"pendente", "aprovada", "recusada", "cancelada"}
+
+
+def agora_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def serializar_doc(doc: dict | None) -> dict | None:
+    if not doc:
+        return None
+    item = dict(doc)
+    if "_id" in item:
+        item["id"] = str(item.pop("_id"))
+    item.pop("senha_hash", None)
+    item.pop("senha", None)
+    for k, v in list(item.items()):
+        if isinstance(v, ObjectId):
+            item[k] = str(v)
+    return item
+
+
+def parse_object_id(valor: str | None) -> ObjectId | None:
+    if not valor:
+        return None
+    try:
+        return ObjectId(str(valor).strip())
+    except (InvalidId, TypeError):
+        return None
+
+
+def registrar_auditoria(
+    ator_id: str,
+    ator_nome: str,
+    ator_papel: str,
+    acao: str,
+    colecao: str,
+    alvo_id: str | None = None,
+    detalhes: dict | None = None,
+) -> None:
+    col_auditoria.insert_one({
+        "ator_id": ator_id,
+        "ator_nome": ator_nome,
+        "ator_papel": ator_papel,
+        "acao": acao,
+        "colecao": colecao,
+        "alvo_id": alvo_id,
+        "detalhes": detalhes or {},
+        "criado_em": agora_iso(),
+    })
+
+
+def garantir_indices() -> None:
+    col_perfil.create_index([("matricula", ASCENDING)], sparse=True)
+    col_perfil.create_index([("login", ASCENDING)], sparse=True)
+    col_escalas.create_index([("funcionario_id", ASCENDING), ("data", ASCENDING)])
+    col_escalas.create_index([("data", ASCENDING), ("turno", ASCENDING)])
+    col_solicitacoes.create_index([("solicitante_id", ASCENDING), ("status", ASCENDING)])
+    col_auditoria.create_index([("criado_em", DESCENDING)])
+    col_feriados.create_index([("data", ASCENDING)], unique=True)
+
+
+def obter_usuario_atual():
+    """
+    Identifica o usuário via header 'X-User-Id', query 'usuario_id' ou JSON 'usuario_id'.
+    """
+    dados_json = request.get_json(silent=True) if request.method in {"POST", "PUT", "PATCH"} else {}
+    if not isinstance(dados_json, dict):
+        dados_json = {}
+
+    user_id_raw = (
+        request.headers.get("X-User-Id")
+        or request.args.get("usuario_id")
+        or dados_json.get("usuario_id")
+    )
+    oid = parse_object_id(user_id_raw)
+    if not oid:
+        return None, ("Sessão inválida ou ausente. Faça login novamente.", 401)
+
+    usuario = col_perfil.find_one({"_id": oid})
+    if not usuario:
+        return None, ("Usuário não encontrado na coleção 'perfil'.", 401)
+
+    if usuario.get("ativo", True) is False:
+        return None, ("Usuário inativo.", 403)
+
+    return usuario, None
+
+
+def exigir_usuario(f):
+    @wraps(f)
+    def wrapper(*args, **kwargs):
+        usuario, erro = obter_usuario_atual()
+        if erro:
+            msg, codigo = erro
+            return jsonify({"erro": msg}), codigo
+        request.usuario_atual = usuario
+        return f(*args, **kwargs)
+    return wrapper
+
+
+def exigir_admin(f):
+    @wraps(f)
+    def wrapper(*args, **kwargs):
+        usuario, erro = obter_usuario_atual()
+        if erro:
+            msg, codigo = erro
+            return jsonify({"erro": msg}), codigo
+        if usuario.get("papel") != "admin":
+            return jsonify({"erro": "Acesso restrito a administradores."}), 403
+        request.usuario_atual = usuario
+        return f(*args, **kwargs)
+    return wrapper
+
+
+def contar_cobertura_dia(data: str, turno: str | None = None, setor: str | None = None) -> int:
+    filtro = {
+        "data": data,
+        "status": {"$in": ["trabalho", "hora_extra"]},
+    }
+    if turno:
+        filtro["turno"] = turno
+    if setor:
+        filtro["setor"] = setor
+    return col_escalas.count_documents(filtro)
+
+
+# ============================================================================
+# ROTAS DE PÁGINAS (INDEX E ADMIN)
+# ============================================================================
+
+@app.route("/", methods=["GET"])
+def index():
+    return send_from_directory(BASE_DIR, "index.html")
+
+
+@app.route("/index.html", methods=["GET"])
+def index_html():
+    return send_from_directory(BASE_DIR, "index.html")
+
+
+@app.route("/admin.html", methods=["GET"])
+def admin_html():
+    return send_from_directory(BASE_DIR, "admin.html")
+
+
+@app.route("/admin", methods=["GET"])
+def admin_alias():
+    return send_from_directory(BASE_DIR, "admin.html")
+
+
+@app.route("/api/status", methods=["GET"])
+def status():
+    return jsonify({
+        "status": "ok",
+        "app": "Operação de Equipes e Escalas API",
+        "banco": DB_NAME,
+        "colecoes": ["perfil", "ciclos", "escalas", "solicitacoes", "auditoria", "feriados"],
+    }), 200
+
+
+# ============================================================================
+# AUTENTICAÇÃO (MATRÍCULA FUNCIONÁRIO / LOGIN + SENHA ADMIN)
+# ============================================================================
+
+@app.route("/api/auth/matricula", methods=["POST"])
+def login_matricula():
+    dados = request.get_json(silent=True) or {}
+    matricula = str(dados.get("matricula", "")).strip()
+    if not matricula:
+        return jsonify({"erro": "Informe o número de matrícula."}), 400
+
+    usuario = col_perfil.find_one({"matricula": matricula})
+    if not usuario:
+        return jsonify({"erro": "Matrícula não encontrada."}), 404
+    if usuario.get("ativo", True) is False:
+        return jsonify({"erro": "Cadastro inativo. Procure o administrador."}), 403
+
+    return jsonify({"perfil": serializar_doc(usuario)}), 200
+
+
+@app.route("/api/auth/admin/login", methods=["POST"])
+def login_admin():
+    dados = request.get_json(silent=True) or {}
+    login_val = str(dados.get("login", "")).strip().lower()
+    senha = str(dados.get("senha", "")).strip()
+
+    if not login_val or not senha:
+        return jsonify({"erro": "Informe login (ou e-mail) e senha."}), 400
+
+    usuario = col_perfil.find_one({
+        "papel": "admin",
+        "$or": [
+            {"login": login_val},
+            {"email": login_val},
+            {"matricula": login_val},
+        ],
+    })
+    if not usuario:
+        return jsonify({"erro": "Credenciais de administrador inválidas."}), 401
+    if usuario.get("ativo", True) is False:
+        return jsonify({"erro": "Conta de administrador inativa."}), 403
+
+    senha_hash = usuario.get("senha_hash")
+    senha_legada = usuario.get("senha")
+
+    valido = False
+    if senha_hash:
+        valido = check_password_hash(senha_hash, senha)
+    elif senha_legada and senha_legada == senha:
+        valido = True
+        col_perfil.update_one(
+            {"_id": usuario["_id"]},
+            {"$set": {"senha_hash": generate_password_hash(senha)}, "$unset": {"senha": ""}},
+        )
+
+    if not valido:
+        return jsonify({"erro": "Credenciais de administrador inválidas."}), 401
+
+    return jsonify({"perfil": serializar_doc(usuario)}), 200
+
+
+# ============================================================================
+# PERFIS / USUÁRIOS
+# ============================================================================
+
+@app.route("/api/perfis", methods=["GET"])
+@exigir_usuario
+def listar_perfis():
+    u = request.usuario_atual
+    if u.get("papel") == "admin":
+        docs = [serializar_doc(d) for d in col_perfil.find({}).sort("nome", ASCENDING)]
+        return jsonify({"total": len(docs), "perfis": docs}), 200
+
+    # Funcionário vê apenas colegas ativos (papel='funcionario') para solicitação de troca
+    filtro = {"papel": "funcionario", "ativo": {"$ne": False}}
+    projecao = {
+        "nome": 1,
+        "matricula": 1,
+        "papel": 1,
+        "setor": 1,
+        "turno": 1,
+        "horario": 1,
+        "ativo": 1,
+    }
+    docs = [serializar_doc(d) for d in col_perfil.find(filtro, projecao).sort("nome", ASCENDING)]
+    return jsonify({"total": len(docs), "perfis": docs}), 200
+
+
+@app.route("/api/perfis", methods=["POST"])
+@exigir_admin
+def criar_perfil():
+    u = request.usuario_atual
+    dados = request.get_json(silent=True) or {}
+    nome = str(dados.get("nome", "")).strip()
+    papel = str(dados.get("papel", "funcionario")).strip().lower()
+    matricula = str(dados.get("matricula", "")).strip() or None
+    login_val = str(dados.get("login", "")).strip().lower() or None
+    email = str(dados.get("email", "")).strip().lower() or None
+    senha = str(dados.get("senha", "")).strip()
+
+    if not nome or papel not in {"admin", "funcionario"}:
+        return jsonify({"erro": "Informe 'nome' e 'papel' ('admin' ou 'funcionario')."}), 400
+
+    if papel == "funcionario" and not matricula:
+        return jsonify({"erro": "Informe o número de matrícula do funcionário."}), 400
+
+    if papel == "admin" and (not (login_val or email) or not senha):
+        return jsonify({"erro": "Para admin, informe 'login' (ou 'email') e 'senha'."}), 400
+
+    if matricula and col_perfil.find_one({"matricula": matricula}):
+        return jsonify({"erro": "Já existe um cadastro com esta matrícula."}), 409
+
+    if login_val and col_perfil.find_one({"login": login_val}):
+        return jsonify({"erro": "Já existe um cadastro com este login."}), 409
+
+    novo = {
+        "nome": nome,
+        "matricula": matricula,
+        "login": login_val,
+        "email": email,
+        "papel": papel,
+        "setor": str(dados.get("setor", "")).strip() or None,
+        "turno": str(dados.get("turno", "")).strip() or "MANHÃ",
+        "horario": str(dados.get("horario", "")).strip() or "08:00-17:00",
+        "ativo": bool(dados.get("ativo", True)),
+        "criado_em": agora_iso(),
+    }
+    if senha:
+        novo["senha_hash"] = generate_password_hash(senha)
+
+    res = col_perfil.insert_one(novo)
+    novo["_id"] = res.inserted_id
+
+    registrar_auditoria(
+        str(u["_id"]), u.get("nome", ""), u.get("papel", ""),
+        "criar_perfil", "perfil", str(res.inserted_id),
+        {"nome": nome, "papel": papel, "matricula": matricula}
+    )
+    return jsonify(serializar_doc(novo)), 201
+
+
+@app.route("/api/perfis/<perfil_id>", methods=["PATCH"])
+@exigir_admin
+def atualizar_perfil(perfil_id: str):
+    u = request.usuario_atual
+    oid = parse_object_id(perfil_id)
+    if not oid:
+        return jsonify({"erro": "ID de perfil inválido."}), 400
+
+    atual = col_perfil.find_one({"_id": oid})
+    if not atual:
+        return jsonify({"erro": "Perfil não encontrado."}), 404
+
+    dados = request.get_json(silent=True) or {}
+    campos = {}
+
+    for campo in ("nome", "matricula", "login", "email", "setor", "turno", "horario"):
+        if campo in dados:
+            val = str(dados[campo]).strip() if dados[campo] is not None else None
+            if campo in {"login", "email"} and val:
+                val = val.lower()
+            campos[campo] = val or None
+
+    if "papel" in dados:
+        novo_papel = str(dados["papel"]).strip().lower()
+        if novo_papel not in {"admin", "funcionario"}:
+            return jsonify({"erro": "Papel inválido ('admin' ou 'funcionario')."}), 400
+        campos["papel"] = novo_papel
+
+    if "ativo" in dados:
+        campos["ativo"] = bool(dados["ativo"])
+
+    if "senha" in dados and str(dados["senha"]).strip():
+        campos["senha_hash"] = generate_password_hash(str(dados["senha"]).strip())
+
+    if not campos:
+        return jsonify({"erro": "Nenhum campo válido enviado."}), 400
+
+    campos["atualizado_em"] = agora_iso()
+    col_perfil.update_one({"_id": oid}, {"$set": campos})
+    atualizado = col_perfil.find_one({"_id": oid})
+
+    campos_aud = {k: v for k, v in campos.items() if k != "senha_hash"}
+    if "senha_hash" in campos:
+        campos_aud["senha_alterada"] = True
+
+    registrar_auditoria(
+        str(u["_id"]), u.get("nome", ""), u.get("papel", ""),
+        "atualizar_perfil", "perfil", perfil_id, {"alteracoes": campos_aud}
+    )
+    return jsonify(serializar_doc(atualizado)), 200
+
+
+# ============================================================================
+# FERIADOS
+# ============================================================================
+
+@app.route("/api/feriados", methods=["GET"])
+@exigir_usuario
+def listar_feriados():
+    filtro = {}
+    if ano := request.args.get("ano"):
+        filtro["data"] = {"$regex": f"^{ano.strip()}-"}
+    if mes_prefixo := request.args.get("mes"):
+        filtro["data"] = {"$regex": f"^{mes_prefixo.strip()}-"}
+    docs = [serializar_doc(d) for d in col_feriados.find(filtro).sort("data", ASCENDING)]
+    return jsonify({"total": len(docs), "feriados": docs}), 200
+
+
+@app.route("/api/feriados", methods=["POST"])
+@exigir_admin
+def criar_feriado():
+    u = request.usuario_atual
+    dados = request.get_json(silent=True) or {}
+    data = str(dados.get("data", "")).strip()
+    nome = str(dados.get("nome", "")).strip()
+
+    if not data or not nome:
+        return jsonify({"erro": "Informe 'data' (YYYY-MM-DD) e 'nome' do feriado."}), 400
+
+    col_feriados.update_one(
+        {"data": data},
+        {"$set": {"data": data, "nome": nome, "atualizado_em": agora_iso()}},
+        upsert=True,
+    )
+    doc = col_feriados.find_one({"data": data})
+    registrar_auditoria(
+        str(u["_id"]), u.get("nome", ""), u.get("papel", ""),
+        "salvar_feriado", "feriados", str(doc["_id"]), {"data": data, "nome": nome}
+    )
+    return jsonify(serializar_doc(doc)), 201
+
+
+@app.route("/api/feriados/<feriado_id>", methods=["DELETE"])
+@exigir_admin
+def remover_feriado(feriado_id: str):
+    u = request.usuario_atual
+    oid = parse_object_id(feriado_id)
+    if not oid:
+        return jsonify({"erro": "ID de feriado inválido."}), 400
+
+    atual = col_feriados.find_one({"_id": oid})
+    if not atual:
+        return jsonify({"erro": "Feriado não encontrado."}), 404
+
+    col_feriados.delete_one({"_id": oid})
+    registrar_auditoria(
+        str(u["_id"]), u.get("nome", ""), u.get("papel", ""),
+        "remover_feriado", "feriados", feriado_id, {"data": atual.get("data"), "nome": atual.get("nome")}
+    )
+    return jsonify({"removido": True, "id": feriado_id}), 200
+
+
+# ============================================================================
+# CICLOS (RASCUNHO / PUBLICADO / COBERTURA MÍNIMA)
+# ============================================================================
+
+@app.route("/api/ciclos", methods=["GET"])
+@exigir_usuario
+def listar_ciclos():
+    u = request.usuario_atual
+    filtro = {}
+    if u.get("papel") != "admin":
+        filtro["status"] = "publicado"
+    docs = [serializar_doc(d) for d in col_ciclos.find(filtro).sort("data_inicio", DESCENDING)]
+    return jsonify({"total": len(docs), "ciclos": docs}), 200
+
+
+@app.route("/api/ciclos", methods=["POST"])
+@exigir_admin
+def criar_ciclo():
+    u = request.usuario_atual
+    dados = request.get_json(silent=True) or {}
+
+    titulo = str(dados.get("titulo", "")).strip()
+    data_inicio = str(dados.get("data_inicio", "")).strip()
+    data_fim = str(dados.get("data_fim", "")).strip()
+    status_ciclo = str(dados.get("status", "rascunho")).strip().lower()
+
+    if not titulo or not data_inicio or not data_fim:
+        return jsonify({"erro": "Campos obrigatórios: 'titulo', 'data_inicio', 'data_fim'."}), 400
+    if status_ciclo not in {"rascunho", "publicado"}:
+        return jsonify({"erro": "Status do ciclo deve ser 'rascunho' ou 'publicado'."}), 400
+
+    cobertura_minima = dados.get("cobertura_minima", 1)
+    try:
+        cobertura_minima = max(0, int(cobertura_minima))
+    except (ValueError, TypeError):
+        return jsonify({"erro": "'cobertura_minima' deve ser inteiro."}), 400
+
+    doc = {
+        "titulo": titulo,
+        "data_inicio": data_inicio,
+        "data_fim": data_fim,
+        "setor": str(dados.get("setor", "")).strip() or None,
+        "turno": str(dados.get("turno", "")).strip() or None,
+        "cobertura_minima": cobertura_minima,
+        "status": status_ciclo,
+        "criado_por": str(u["_id"]),
+        "criado_em": agora_iso(),
+        "atualizado_em": agora_iso(),
+    }
+    res = col_ciclos.insert_one(doc)
+    doc["_id"] = res.inserted_id
+
+    registrar_auditoria(
+        str(u["_id"]), u.get("nome", ""), u.get("papel", ""),
+        "criar_ciclo", "ciclos", str(res.inserted_id), {"titulo": titulo, "status": status_ciclo}
+    )
+    return jsonify(serializar_doc(doc)), 201
+
+
+@app.route("/api/ciclos/<ciclo_id>", methods=["PATCH"])
+@exigir_admin
+def atualizar_ciclo(ciclo_id: str):
+    u = request.usuario_atual
+    oid = parse_object_id(ciclo_id)
+    if not oid:
+        return jsonify({"erro": "ID de ciclo inválido."}), 400
+
+    ciclo_atual = col_ciclos.find_one({"_id": oid})
+    if not ciclo_atual:
+        return jsonify({"erro": "Ciclo não encontrado."}), 404
+
+    dados = request.get_json(silent=True) or {}
+    campos = {}
+
+    for campo in ("titulo", "data_inicio", "data_fim", "setor", "turno"):
+        if campo in dados:
+            campos[campo] = str(dados[campo]).strip() if dados[campo] is not None else None
+
+    if "status" in dados:
+        novo_status = str(dados["status"]).strip().lower()
+        if novo_status not in {"rascunho", "publicado"}:
+            return jsonify({"erro": "Status inválido ('rascunho' ou 'publicado')."}), 400
+        campos["status"] = novo_status
+        if novo_status == "publicado":
+            campos["publicado_em"] = agora_iso()
+
+    if "cobertura_minima" in dados:
+        try:
+            campos["cobertura_minima"] = max(0, int(dados["cobertura_minima"]))
+        except (ValueError, TypeError):
+            return jsonify({"erro": "'cobertura_minima' deve ser inteiro."}), 400
+
+    if not campos:
+        return jsonify({"erro": "Nenhum campo válido enviado para atualização."}), 400
+
+    campos["atualizado_em"] = agora_iso()
+    col_ciclos.update_one({"_id": oid}, {"$set": campos})
+    atualizado = col_ciclos.find_one({"_id": oid})
+
+    registrar_auditoria(
+        str(u["_id"]), u.get("nome", ""), u.get("papel", ""),
+        "atualizar_ciclo", "ciclos", ciclo_id, {"alteracoes": campos}
+    )
+    return jsonify(serializar_doc(atualizado)), 200
+
+
+# ============================================================================
+# ESCALAS (FUNCIONÁRIO VÊ APENAS A PRÓPRIA; ADMIN VÊ E EDITA TODAS)
+# ============================================================================
+
+@app.route("/api/escalas", methods=["GET"])
+@exigir_usuario
+def listar_escalas():
+    u = request.usuario_atual
+    filtro = {}
+
+    if data := request.args.get("data"):
+        filtro["data"] = data.strip()
+    if data_inicio := request.args.get("data_inicio"):
+        filtro.setdefault("data", {})["$gte"] = data_inicio.strip()
+    if data_fim := request.args.get("data_fim"):
+        filtro.setdefault("data", {})["$lte"] = data_fim.strip()
+    if setor := request.args.get("setor"):
+        filtro["setor"] = setor.strip()
+
+    if u.get("papel") != "admin":
+        filtro["funcionario_id"] = str(u["_id"])
+        ciclos_publicados = [
+            str(c["_id"]) for c in col_ciclos.find({"status": "publicado"}, {"_id": 1})
+        ]
+        filtro["$or"] = [
+            {"ciclo_id": {"$in": ciclos_publicados}},
+            {"ciclo_id": None, "publicada": True},
+        ]
+    elif funcionario_id := request.args.get("funcionario_id"):
+        filtro["funcionario_id"] = funcionario_id.strip()
+
+    docs = [serializar_doc(d) for d in col_escalas.find(filtro).sort([("data", ASCENDING), ("turno", ASCENDING)])]
+    return jsonify({"total": len(docs), "escalas": docs}), 200
+
+
+@app.route("/api/escalas/celula", methods=["PUT"])
+@exigir_admin
+def salvar_celula_escala():
+    """
+    Atalho para a matriz do Admin: define ou limpa (status='trabalho' ou vazio)
+    o código de um funcionário numa data específica.
+    """
+    u = request.usuario_atual
+    dados = request.get_json(silent=True) or {}
+    funcionario_id = str(dados.get("funcionario_id", "")).strip()
+    data = str(dados.get("data", "")).strip()
+    status_dia = str(dados.get("status", "trabalho")).strip()
+
+    if not funcionario_id or not data:
+        return jsonify({"erro": "Informe 'funcionario_id' e 'data'."}), 400
+
+    func_oid = parse_object_id(funcionario_id)
+    funcionario = col_perfil.find_one({"_id": func_oid}) if func_oid else None
+    if not funcionario:
+        return jsonify({"erro": "Funcionário não encontrado em 'perfil'."}), 404
+
+    if status_dia not in STATUS_ESCALA_VALIDOS:
+        return jsonify({"erro": f"Status inválido: {status_dia}"}), 400
+
+    existente = col_escalas.find_one({"funcionario_id": funcionario_id, "data": data})
+    if existente:
+        col_escalas.update_one(
+            {"_id": existente["_id"]},
+            {
+                "$set": {
+                    "status": status_dia,
+                    "turno": funcionario.get("turno") or existente.get("turno") or "MANHÃ",
+                    "horario": funcionario.get("horario") or existente.get("horario") or "08:00-17:00",
+                    "setor": funcionario.get("setor") or existente.get("setor") or "geral",
+                    "atualizado_em": agora_iso(),
+                }
+            },
+        )
+        atualizado = col_escalas.find_one({"_id": existente["_id"]})
+        registrar_auditoria(
+            str(u["_id"]), u.get("nome", ""), u.get("papel", ""),
+            "editar_celula_escala", "escalas", str(existente["_id"]),
+            {"funcionario_id": funcionario_id, "data": data, "status": status_dia}
+        )
+        return jsonify(serializar_doc(atualizado)), 200
+
+    doc = {
+        "ciclo_id": str(dados.get("ciclo_id", "")).strip() or None,
+        "funcionario_id": funcionario_id,
+        "funcionario_nome": funcionario.get("nome"),
+        "matricula": funcionario.get("matricula"),
+        "data": data,
+        "turno": funcionario.get("turno") or "MANHÃ",
+        "horario": funcionario.get("horario") or "08:00-17:00",
+        "setor": funcionario.get("setor") or "geral",
+        "status": status_dia,
+        "observacao": None,
+        "publicada": True,
+        "criado_por": str(u["_id"]),
+        "criado_em": agora_iso(),
+        "atualizado_em": agora_iso(),
+    }
+    res = col_escalas.insert_one(doc)
+    doc["_id"] = res.inserted_id
+    registrar_auditoria(
+        str(u["_id"]), u.get("nome", ""), u.get("papel", ""),
+        "criar_celula_escala", "escalas", str(res.inserted_id),
+        {"funcionario_id": funcionario_id, "data": data, "status": status_dia}
+    )
+    return jsonify(serializar_doc(doc)), 201
+
+
+@app.route("/api/escalas", methods=["POST"])
+@exigir_admin
+def criar_escala():
+    u = request.usuario_atual
+    dados = request.get_json(silent=True) or {}
+
+    funcionario_id = str(dados.get("funcionario_id", "")).strip()
+    data = str(dados.get("data", "")).strip()
+    status_dia = str(dados.get("status", "trabalho")).strip()
+
+    if not funcionario_id or not data:
+        return jsonify({"erro": "Campos obrigatórios: 'funcionario_id' e 'data' (YYYY-MM-DD)."}), 400
+    if status_dia not in STATUS_ESCALA_VALIDOS:
+        return jsonify({"erro": f"Status inválido. Use um de: {sorted(STATUS_ESCALA_VALIDOS)}"}), 400
+
+    func_oid = parse_object_id(funcionario_id)
+    funcionario = col_perfil.find_one({"_id": func_oid}) if func_oid else None
+    if not funcionario:
+        return jsonify({"erro": "Funcionário não encontrado em 'perfil'."}), 404
+
+    existente = col_escalas.find_one({"funcionario_id": funcionario_id, "data": data})
+    if existente:
+        return jsonify({
+            "erro": "Já existe escala cadastrada para este funcionário nesta data.",
+            "escala_existente_id": str(existente["_id"]),
+        }), 409
+
+    doc = {
+        "ciclo_id": str(dados.get("ciclo_id", "")).strip() or None,
+        "funcionario_id": funcionario_id,
+        "funcionario_nome": funcionario.get("nome"),
+        "matricula": funcionario.get("matricula"),
+        "data": data,
+        "turno": str(dados.get("turno", funcionario.get("turno") or "MANHÃ")).strip(),
+        "horario": str(dados.get("horario", funcionario.get("horario") or "08:00-17:00")).strip(),
+        "setor": str(dados.get("setor", funcionario.get("setor") or "geral")).strip(),
+        "status": status_dia,
+        "observacao": str(dados.get("observacao", "")).strip() or None,
+        "publicada": bool(dados.get("publicada", True)),
+        "criado_por": str(u["_id"]),
+        "criado_em": agora_iso(),
+        "atualizado_em": agora_iso(),
+    }
+    res = col_escalas.insert_one(doc)
+    doc["_id"] = res.inserted_id
+
+    registrar_auditoria(
+        str(u["_id"]), u.get("nome", ""), u.get("papel", ""),
+        "criar_escala", "escalas", str(res.inserted_id),
+        {"funcionario_id": funcionario_id, "data": data, "status": status_dia}
+    )
+    return jsonify(serializar_doc(doc)), 201
+
+
+@app.route("/api/escalas/<escala_id>", methods=["PATCH"])
+@exigir_admin
+def atualizar_escala(escala_id: str):
+    u = request.usuario_atual
+    oid = parse_object_id(escala_id)
+    if not oid:
+        return jsonify({"erro": "ID de escala inválido."}), 400
+
+    atual = col_escalas.find_one({"_id": oid})
+    if not atual:
+        return jsonify({"erro": "Escala não encontrada."}), 404
+
+    dados = request.get_json(silent=True) or {}
+    campos = {}
+
+    if "status" in dados:
+        novo_status = str(dados["status"]).strip()
+        if novo_status not in STATUS_ESCALA_VALIDOS:
+            return jsonify({"erro": f"Status inválido. Use um de: {sorted(STATUS_ESCALA_VALIDOS)}"}), 400
+        campos["status"] = novo_status
+
+    for campo in ("data", "turno", "horario", "setor", "observacao", "ciclo_id"):
+        if campo in dados:
+            campos[campo] = str(dados[campo]).strip() if dados[campo] is not None else None
+
+    if "publicada" in dados:
+        campos["publicada"] = bool(dados["publicada"])
+
+    if not campos:
+        return jsonify({"erro": "Nenhum campo válido enviado."}), 400
+
+    campos["atualizado_em"] = agora_iso()
+    col_escalas.update_one({"_id": oid}, {"$set": campos})
+    atualizada = col_escalas.find_one({"_id": oid})
+
+    registrar_auditoria(
+        str(u["_id"]), u.get("nome", ""), u.get("papel", ""),
+        "atualizar_escala", "escalas", escala_id, {"alteracoes": campos}
+    )
+    return jsonify(serializar_doc(atualizada)), 200
+
+
+@app.route("/api/escalas/<escala_id>", methods=["DELETE"])
+@exigir_admin
+def remover_escala(escala_id: str):
+    u = request.usuario_atual
+    oid = parse_object_id(escala_id)
+    if not oid:
+        return jsonify({"erro": "ID de escala inválido."}), 400
+
+    atual = col_escalas.find_one({"_id": oid})
+    if not atual:
+        return jsonify({"erro": "Escala não encontrada."}), 404
+
+    col_escalas.delete_one({"_id": oid})
+    registrar_auditoria(
+        str(u["_id"]), u.get("nome", ""), u.get("papel", ""),
+        "remover_escala", "escalas", escala_id, {"registro_removido": serializar_doc(atual)}
+    )
+    return jsonify({"removido": True, "id": escala_id}), 200
+
+
+# ============================================================================
+# SOLICITAÇÕES (TROCA / FOLGA)
+# ============================================================================
+
+@app.route("/api/solicitacoes", methods=["GET"])
+@exigir_usuario
+def listar_solicitacoes():
+    u = request.usuario_atual
+    uid = str(u["_id"])
+    filtro = {}
+
+    if u.get("papel") != "admin":
+        filtro["solicitante_id"] = uid
+    elif funcionario_id := request.args.get("funcionario_id"):
+        filtro["solicitante_id"] = funcionario_id.strip()
+
+    if status_filtro := request.args.get("status"):
+        filtro["status"] = status_filtro.strip().lower()
+    if tipo_filtro := request.args.get("tipo"):
+        filtro["tipo"] = tipo_filtro.strip().lower()
+    if data_alvo := request.args.get("data_alvo"):
+        filtro["data_alvo"] = data_alvo.strip()
+
+    docs = [serializar_doc(d) for d in col_solicitacoes.find(filtro).sort("criado_em", DESCENDING)]
+    return jsonify({"total": len(docs), "solicitacoes": docs}), 200
+
+
+@app.route("/api/solicitacoes", methods=["POST"])
+@exigir_usuario
+def criar_solicitacao():
+    u = request.usuario_atual
+    uid = str(u["_id"])
+    dados = request.get_json(silent=True) or {}
+
+    tipo = str(dados.get("tipo", "")).strip().lower()
+    data_alvo = str(dados.get("data_alvo", "")).strip()
+    mensagem = str(dados.get("mensagem", "")).strip()
+
+    if tipo not in TIPOS_SOLICITACAO_VALIDOS:
+        return jsonify({"erro": "'tipo' deve ser 'folga' ou 'troca'."}), 400
+    if not data_alvo:
+        return jsonify({"erro": "Informe 'data_alvo' (YYYY-MM-DD)."}), 400
+
+    escala_dia = col_escalas.find_one({"funcionario_id": uid, "data": data_alvo})
+
+    duplicada = col_solicitacoes.find_one({
+        "solicitante_id": uid,
+        "data_alvo": data_alvo,
+        "status": "pendente",
+    })
+    if duplicada:
+        return jsonify({
+            "erro": "Já existe uma solicitação pendente para esta data.",
+            "solicitacao_id": str(duplicada["_id"]),
+        }), 409
+
+    colega_matricula = str(dados.get("colega_matricula", "")).strip() or None
+    colega_alvo_id = str(dados.get("colega_alvo_id", "")).strip() or None
+    colega_nome = None
+    data_troca = str(dados.get("data_troca", "")).strip() or None
+
+    if tipo == "troca":
+        if not colega_matricula and not colega_alvo_id and not data_troca:
+            return jsonify({
+                "erro": "Para 'troca', informe a matrícula do colega e/ou a data para troca."
+            }), 400
+        if colega_matricula:
+            colega_doc = col_perfil.find_one({"matricula": colega_matricula})
+            if not colega_doc:
+                return jsonify({"erro": "Matrícula do colega não encontrada."}), 404
+            colega_alvo_id = str(colega_doc["_id"])
+            colega_nome = colega_doc.get("nome")
+        elif colega_alvo_id:
+            c_oid = parse_object_id(colega_alvo_id)
+            colega_doc = col_perfil.find_one({"_id": c_oid}) if c_oid else None
+            if not colega_doc:
+                return jsonify({"erro": "Colega alvo não encontrado."}), 404
+            colega_nome = colega_doc.get("nome")
+            colega_matricula = colega_doc.get("matricula")
+
+    doc = {
+        "tipo": tipo,
+        "solicitante_id": uid,
+        "solicitante_nome": u.get("nome"),
+        "solicitante_matricula": u.get("matricula"),
+        "data_alvo": data_alvo,
+        "escala_id": str(escala_dia["_id"]) if escala_dia else None,
+        "mensagem": mensagem or None,
+        "colega_alvo_id": colega_alvo_id,
+        "colega_nome": colega_nome,
+        "colega_matricula": colega_matricula,
+        "data_troca": data_troca,
+        "status": "pendente",
+        "resposta_admin": None,
+        "decidido_por": None,
+        "decidido_em": None,
+        "criado_em": agora_iso(),
+    }
+    res = col_solicitacoes.insert_one(doc)
+    doc["_id"] = res.inserted_id
+
+    registrar_auditoria(
+        uid, u.get("nome", ""), u.get("papel", ""),
+        "criar_solicitacao", "solicitacoes", str(res.inserted_id),
+        {"tipo": tipo, "data_alvo": data_alvo, "mensagem": mensagem}
+    )
+    return jsonify(serializar_doc(doc)), 201
+
+
+@app.route("/api/solicitacoes/<solicitacao_id>/cancelar", methods=["PATCH"])
+@exigir_usuario
+def cancelar_solicitacao(solicitacao_id: str):
+    u = request.usuario_atual
+    uid = str(u["_id"])
+    oid = parse_object_id(solicitacao_id)
+    if not oid:
+        return jsonify({"erro": "ID de solicitação inválido."}), 400
+
+    sol = col_solicitacoes.find_one({"_id": oid})
+    if not sol:
+        return jsonify({"erro": "Solicitação não encontrada."}), 404
+
+    if sol.get("solicitante_id") != uid and u.get("papel") != "admin":
+        return jsonify({"erro": "Você só pode cancelar suas próprias solicitações."}), 403
+
+    if sol.get("status") != "pendente":
+        return jsonify({"erro": f"Apenas solicitações 'pendente' podem ser canceladas (atual: {sol.get('status')})."}), 409
+
+    col_solicitacoes.update_one(
+        {"_id": oid},
+        {"$set": {"status": "cancelada", "decidido_em": agora_iso()}},
+    )
+    atualizada = col_solicitacoes.find_one({"_id": oid})
+
+    registrar_auditoria(
+        uid, u.get("nome", ""), u.get("papel", ""),
+        "cancelar_solicitacao", "solicitacoes", solicitacao_id
+    )
+    return jsonify(serializar_doc(atualizada)), 200
+
+
+@app.route("/api/solicitacoes/<solicitacao_id>/decidir", methods=["PATCH"])
+@exigir_admin
+def decidir_solicitacao(solicitacao_id: str):
+    u = request.usuario_atual
+    admin_id = str(u["_id"])
+    oid = parse_object_id(solicitacao_id)
+    if not oid:
+        return jsonify({"erro": "ID de solicitação inválido."}), 400
+
+    sol = col_solicitacoes.find_one({"_id": oid})
+    if not sol:
+        return jsonify({"erro": "Solicitação não encontrada."}), 404
+
+    if sol.get("status") != "pendente":
+        return jsonify({"erro": f"Solicitação já processada (status atual: {sol.get('status')})."}), 409
+
+    dados = request.get_json(silent=True) or {}
+    decisao = str(dados.get("decisao", "")).strip().lower()
+    resposta_admin = str(dados.get("resposta_admin", "")).strip() or None
+
+    if decisao not in {"aprovada", "recusada"}:
+        return jsonify({"erro": "'decisao' deve ser 'aprovada' ou 'recusada'."}), 400
+
+    alerta_cobertura = None
+
+    if decisao == "aprovada":
+        escala_oid = parse_object_id(sol.get("escala_id"))
+        escala_sol = col_escalas.find_one({"_id": escala_oid}) if escala_oid else col_escalas.find_one({
+            "funcionario_id": sol["solicitante_id"],
+            "data": sol["data_alvo"],
+        })
+        func_sol = col_perfil.find_one({"_id": parse_object_id(sol["solicitante_id"])})
+
+        if sol.get("tipo") == "folga":
+            if escala_sol:
+                col_escalas.update_one(
+                    {"_id": escala_sol["_id"]},
+                    {"$set": {"status": "F", "atualizado_em": agora_iso()}},
+                )
+            elif func_sol:
+                col_escalas.insert_one({
+                    "ciclo_id": None,
+                    "funcionario_id": sol["solicitante_id"],
+                    "funcionario_nome": func_sol.get("nome"),
+                    "matricula": func_sol.get("matricula"),
+                    "data": sol["data_alvo"],
+                    "turno": func_sol.get("turno") or "MANHÃ",
+                    "horario": func_sol.get("horario") or "08:00-17:00",
+                    "setor": func_sol.get("setor") or "geral",
+                    "status": "F",
+                    "publicada": True,
+                    "criado_por": admin_id,
+                    "criado_em": agora_iso(),
+                    "atualizado_em": agora_iso(),
+                })
+
+            turno_ref = (escala_sol or func_sol or {}).get("turno")
+            setor_ref = (escala_sol or func_sol or {}).get("setor")
+            cobertura_restante = contar_cobertura_dia(sol["data_alvo"], turno_ref, setor_ref)
+            ciclo = col_ciclos.find_one({"_id": parse_object_id(escala_sol.get("ciclo_id"))}) if (escala_sol and escala_sol.get("ciclo_id")) else None
+            minimo = ciclo.get("cobertura_minima") if ciclo else None
+            if minimo is not None and cobertura_restante < minimo:
+                alerta_cobertura = (
+                    f"Atenção: cobertura no dia {sol['data_alvo']} ficou em {cobertura_restante} "
+                    f"(mínimo configurado: {minimo})."
+                )
+
+        elif sol.get("tipo") == "troca" and escala_sol:
+            colega_id = sol.get("colega_alvo_id")
+            data_troca = sol.get("data_troca")
+
+            if colega_id and not data_troca:
+                c_doc = col_perfil.find_one({"_id": parse_object_id(colega_id)})
+                col_escalas.update_one(
+                    {"_id": escala_sol["_id"]},
+                    {
+                        "$set": {
+                            "funcionario_id": colega_id,
+                            "funcionario_nome": c_doc.get("nome") if c_doc else None,
+                            "matricula": c_doc.get("matricula") if c_doc else None,
+                            "atualizado_em": agora_iso(),
+                        }
+                    },
+                )
+            elif data_troca:
+                escala_outra = col_escalas.find_one({
+                    "funcionario_id": sol["solicitante_id"],
+                    "data": data_troca,
+                })
+                if escala_outra:
+                    status_a = escala_sol.get("status", "trabalho")
+                    status_b = escala_outra.get("status", "F")
+                    col_escalas.update_one(
+                        {"_id": escala_sol["_id"]},
+                        {"$set": {"status": status_b, "atualizado_em": agora_iso()}},
+                    )
+                    col_escalas.update_one(
+                        {"_id": escala_outra["_id"]},
+                        {"$set": {"status": status_a, "atualizado_em": agora_iso()}},
+                    )
+
+    col_solicitacoes.update_one(
+        {"_id": oid},
+        {
+            "$set": {
+                "status": decisao,
+                "resposta_admin": resposta_admin,
+                "decidido_por": admin_id,
+                "decidido_em": agora_iso(),
+            }
+        },
+    )
+    atualizada = col_solicitacoes.find_one({"_id": oid})
+
+    registrar_auditoria(
+        admin_id, u.get("nome", ""), u.get("papel", ""),
+        f"decidir_solicitacao_{decisao}", "solicitacoes", solicitacao_id,
+        {"decisao": decisao, "resposta_admin": resposta_admin, "alerta_cobertura": alerta_cobertura}
+    )
+
+    payload = serializar_doc(atualizada)
+    if alerta_cobertura:
+        payload["alerta_cobertura"] = alerta_cobertura
+    return jsonify(payload), 200
+
+
+# ============================================================================
+# AUDITORIA
+# ============================================================================
+
+@app.route("/api/auditoria", methods=["GET"])
+@exigir_admin
+def listar_auditoria():
+    filtro = {}
+    if colecao := request.args.get("colecao"):
+        filtro["colecao"] = colecao.strip()
+    if ator_id := request.args.get("ator_id"):
+        filtro["ator_id"] = ator_id.strip()
+
+    limite = min(200, max(1, int(request.args.get("limite", 50) or 50)))
+    docs = [serializar_doc(d) for d in col_auditoria.find(filtro).sort("criado_em", DESCENDING).limit(limite)]
+    return jsonify({"total": len(docs), "auditoria": docs}), 200
+
+
+if __name__ == "__main__":
+    garantir_indices()
+    print(f"Iniciando API em http://localhost:5000 (Banco: {DB_NAME})")
+    app.run(host="0.0.0.0", port=5000, debug=True)
