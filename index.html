@@ -325,7 +325,7 @@
         <div id="emp-resumo-usuario" class="emp-info-box"></div>
         <div class="cal-grid" id="emp-cal-grid"></div>
         <div class="legend-row" aria-label="Legenda de situações">
-          <span class="legend-item"><span class="legend-swatch trab"></span>Trabalho</span>
+          <span class="legend-item"><span class="legend-swatch trab"></span>Trabalho (padrão)</span>
           <span class="legend-item"><span class="legend-swatch f"></span>Folga</span>
           <span class="legend-item"><span class="legend-swatch ff"></span>Folga compensada</span>
           <span class="legend-item"><span class="legend-swatch fe"></span>Férias</span>
@@ -353,12 +353,12 @@
                 <option value="">Selecione um colaborador</option>
               </select>
             </label>
-            <label class="muted">Data de troca:
+            <label class="muted">Outra data para troca (opcional se informar colaborador)
               <input id="sol-data-troca" type="date" />
             </label>
           </div>
           <label class="muted">Observação:
-            <textarea id="sol-msg"></textarea>
+            <textarea id="sol-msg" placeholder="Ex.: Preciso de uma folga no dia 25/01..."></textarea>
           </label>
           <button type="submit" class="btn">Enviar solicitação</button>
         </form>
@@ -437,10 +437,10 @@
     }
 
     function formatarSituacao(status) {
-      if (!status) return "Sem lançamento";
-      const info = STATUS_INFO[status];
-      if (!info) return status;
-      if (info.curto === info.extenso || status === "trabalho") return info.extenso;
+      const efetivo = status || "trabalho";
+      const info = STATUS_INFO[efetivo];
+      if (!info) return efetivo;
+      if (info.curto === info.extenso || efetivo === "trabalho") return info.extenso;
       return `${info.curto} – ${info.extenso}`;
     }
 
@@ -596,9 +596,11 @@
         if (setFer.has(iso)) btn.classList.add("holiday");
         if (iso === state.diaSelecionado) btn.classList.add("selected");
 
-        const st = esc ? esc.status : "";
-        if (st) btn.classList.add(`code-${st}`);
-        const rotulo = esc ? (STATUS_INFO[esc.status]?.curto || esc.status) : "-";
+        // Dia sem marcação (F, FF, FE, FA, HE...) é dia de trabalho por padrão
+        const st = esc ? esc.status : "trabalho";
+        btn.classList.add(`code-${st}`);
+        const rotulo = STATUS_INFO[st]?.curto || st;
+
         btn.innerHTML = `<strong>${dia}</strong><span style="font-size:0.72rem; font-weight:600;">${rotulo}</span>`;
         btn.addEventListener("click", () => {
           state.diaSelecionado = iso;
@@ -628,6 +630,7 @@
       box.innerHTML = state.solicitacoes.map((s) => `
         <div class="item">
           <div><strong>${s.tipo.toUpperCase()}</strong> · ${formatarDataBr(s.data_alvo)} · <strong>${s.status}</strong></div>
+          ${s.colega_nome ? `<div class="muted">Colega: ${s.colega_nome} (Mat. ${s.colega_matricula || "-"})</div>` : ""}
           ${s.data_troca ? `<div class="muted">Data troca: ${formatarDataBr(s.data_troca)}</div>` : ""}
           ${s.mensagem ? `<div class="muted">${s.mensagem}</div>` : ""}
           ${s.resposta_admin ? `<div><strong>Admin:</strong> ${s.resposta_admin}</div>` : ""}

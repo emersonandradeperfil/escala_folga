@@ -346,7 +346,7 @@
     table.matrix {
       border-collapse: collapse;
       width: 100%;
-      min-width: 980px;
+      min-width: 1010px;
       font-size: 0.82rem;
     }
     table.matrix th, table.matrix td {
@@ -385,7 +385,8 @@
     table.matrix th.stat-ff { background: var(--c-ff); width: 30px; }
     table.matrix th.stat-fe { background: var(--c-fe); width: 30px; }
     table.matrix th.stat-fa { background: var(--c-fa); width: 30px; }
-    table.matrix td.stat-val { font-weight: 600; width: 30px; }
+    table.matrix th.stat-t { background: var(--c-trab); width: 32px; }
+    table.matrix td.stat-val { font-weight: 600; width: 32px; }
 
     table.matrix th.day-head {
       min-width: 34px;
@@ -449,6 +450,56 @@
     .form-2 { display: grid; gap: 10px; grid-template-columns: 1fr; }
     @media (min-width: 560px) { .form-2 { grid-template-columns: 1fr 1fr; } }
 
+    .avail-box {
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      margin-top: 4px;
+      font-size: 0.8rem;
+    }
+    .avail-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      margin-top: 6px;
+    }
+    .avail-chip {
+      border: 1px solid #86efac;
+      background: #dcfce7;
+      color: #14532d;
+      border-radius: 6px;
+      padding: 3px 7px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .avail-chip.busy {
+      border-color: #e2e8f0;
+      background: #f1f5f9;
+      color: #64748b;
+      cursor: default;
+    }
+
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.55);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 50;
+    }
+    .modal-box {
+      background: #fff;
+      border-radius: 12px;
+      padding: 20px;
+      width: 100%;
+      max-width: 460px;
+      box-shadow: 0 20px 35px rgba(15, 23, 42, 0.25);
+    }
+
     .toast {
       position: fixed;
       bottom: 14px;
@@ -484,12 +535,12 @@
       </div>
 
       <div class="legend-row" aria-label="Legenda de situações">
-        <!-- <span class="legend-item"><span class="legend-swatch trab"></span>Trabalho</span> -->
+        <span class="legend-item"><span class="legend-swatch trab"></span>Trabalho</span>
         <span class="legend-item"><span class="legend-swatch f"></span>Folga</span>
-        <span class="legend-item"><span class="legend-swatch ff"></span>Folga feriado</span>
+        <span class="legend-item"><span class="legend-swatch ff"></span>Feriado</span>
         <span class="legend-item"><span class="legend-swatch fe"></span>Férias</span>
-        <span class="legend-item"><span class="legend-swatch fa"></span>Folga aniversário</span>
-        <span class="legend-item"><span class="legend-swatch he"></span>Hora extra</span>
+        <span class="legend-item"><span class="legend-swatch fa"></span>Aniversário</span>
+        <span class="legend-item"><span class="legend-swatch he"></span>Hora Extra</span>
         <span class="legend-item"><span class="legend-swatch hol"></span>Feriado</span>
       </div>
     </div>
@@ -538,7 +589,7 @@
     <div id="adm-sec-gestao" class="grid-2" style="display:none; gap: 16px;">
       <div class="card">
         <h3>Férias (FE)</h3>
-        <p class="muted" style="margin:0 0 10px;">Marca férias automaticamente do início ao fim para o funcionário escolhido.</p>
+        <p class="muted" style="margin:0 0 10px;">Lança férias no período ou limpa voltando os dias para trabalho.</p>
         <form id="form-ferias" class="form-2">
           <select id="ferias-func" style="grid-column: 1 / -1;" required>
             <option value="">Selecione o funcionário...</option>
@@ -549,7 +600,10 @@
           <label class="muted">Término
             <input id="ferias-fim" type="date" required />
           </label>
-          <button type="submit" class="btn" style="grid-column: 1 / -1;">Lançar férias</button>
+          <div class="row-actions" style="grid-column: 1 / -1;">
+            <button type="submit" class="btn" style="flex:1;">Lançar férias</button>
+            <button type="button" class="btn secondary" id="btn-limpar-ferias">Limpar férias</button>
+          </div>
         </form>
       </div>
 
@@ -575,8 +629,11 @@
             <option value="admin">Admin</option>
           </select>
           <input id="p-matricula" placeholder="Nº Matrícula (obrigatório p/ func.)" />
-          <input id="p-turno" placeholder="Turno (ex.: MANHÃ, TARDE)" value="MANHÃ" />
-          <input id="p-horario" placeholder="Horário (ex.: 06:00-15:00)" value="08:00-17:00" />
+          <select id="p-turno">
+            <option value="Manhã">Manhã</option>
+            <option value="Tarde">Tarde</option>
+          </select>
+          <input id="p-horario" placeholder="Horário" value="08:00-17:00" />
           <input id="p-setor" placeholder="Setor (opcional)" />
           <input id="p-login" placeholder="Login (se Admin)" />
           <input id="p-senha" type="password" placeholder="Senha (se Admin)" />
@@ -597,6 +654,36 @@
     </div>
   </section>
 
+  <!-- MODAL EDITAR USUÁRIO -->
+  <div id="modal-editar-usuario" class="modal-backdrop">
+    <div class="modal-box">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+        <h3 style="margin:0;">Editar Usuário</h3>
+        <button type="button" class="icon-btn" id="btn-fechar-edit">✕</button>
+      </div>
+      <form id="form-editar-perfil" class="form-2">
+        <input type="hidden" id="ep-id" />
+        <input id="ep-nome" placeholder="Nome completo" required />
+        <select id="ep-papel">
+          <option value="funcionario">Funcionário</option>
+          <option value="admin">Admin</option>
+        </select>
+        <input id="ep-matricula" placeholder="Nº Matrícula" />
+        <select id="ep-turno">
+          <option value="Manhã">Manhã</option>
+          <option value="Tarde">Tarde</option>
+        </select>
+        <input id="ep-horario" placeholder="Horário" />
+        <input id="ep-setor" placeholder="Setor (opcional)" />
+        <select id="ep-ativo" style="grid-column: 1 / -1;">
+          <option value="true">Ativo</option>
+          <option value="false">Inativo</option>
+        </select>
+        <button type="submit" class="btn" style="grid-column: 1 / -1;">Salvar alterações</button>
+      </form>
+    </div>
+  </div>
+
   <div id="toast" class="toast"></div>
 
   <script>
@@ -606,6 +693,12 @@
     ];
     const DIAS_SEM = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
     const CICLO_CODIGOS = ["trabalho", "F", "FF", "FE", "FA", "hora_extra"];
+    const STATUS_AUSENCIA = new Set(["F", "folga", "FF", "FE", "ferias", "FA", "atestado", "feriado"]);
+    const HORARIO_POR_TURNO = {
+      "manhã": "08:00-17:00",
+      "manha": "08:00-17:00",
+      "tarde": "14:00-23:00",
+    };
 
     const state = {
       perfil: JSON.parse(localStorage.getItem("escala_perfil") || "null"),
@@ -615,12 +708,18 @@
       escalas: [],
       feriados: [],
       solicitacoes: [],
+      disponibilidadeCache: {},
     };
 
     const $ = (id) => document.getElementById(id);
 
     if (!state.perfil || state.perfil.papel !== "admin") {
       window.location.href = "/";
+    }
+
+    function horarioPadraoTurno(turno) {
+      const chave = String(turno || "").trim().toLowerCase();
+      return HORARIO_POR_TURNO[chave] || "08:00-17:00";
     }
 
     function formatarDataBr(iso) {
@@ -668,6 +767,7 @@
 
     window.selecionarMes = async function(idx) {
       state.mes = idx;
+      state.disponibilidadeCache = {};
       renderBarraMeses();
       await carregarDadosAdmin();
     };
@@ -712,7 +812,7 @@
         api("/api/solicitacoes"),
       ]);
 
-      state.perfis = (resPerfis.perfis || []).filter((p) => p.ativo !== false);
+      state.perfis = resPerfis.perfis || [];
       state.escalas = resEsc.escalas || [];
       state.feriados = resFer.feriados || [];
       state.solicitacoes = resSol.solicitacoes || [];
@@ -733,9 +833,9 @@
       });
       const pageScrollY = window.scrollY;
 
-      const funcionarios = state.perfis.filter((p) => p.papel === "funcionario");
+      const funcionarios = state.perfis.filter((p) => p.papel === "funcionario" && p.ativo !== false);
       if (!funcionarios.length) {
-        container.innerHTML = `<div class="card"><p class="muted">Nenhum funcionário cadastrado. Vá em <strong>Usuários</strong> para adicionar.</p></div>`;
+        container.innerHTML = `<div class="card"><p class="muted">Nenhum funcionário ativo cadastrado. Vá em <strong>Usuários</strong> para adicionar.</p></div>`;
         return;
       }
 
@@ -767,7 +867,7 @@
         }).join("");
 
         const linhas = lista.map((func) => {
-          let cF = 0, cFF = 0, cFE = 0, cFA = 0;
+          let cF = 0, cFF = 0, cFE = 0, cFA = 0, cT = 0;
 
           const celulas = Array.from({ length: totalDias }, (_, i) => {
             const dia = i + 1;
@@ -782,7 +882,11 @@
             else if (st === "FF") cFF++;
             else if (st === "FE" || st === "ferias") cFE++;
             else if (st === "FA") cFA++;
-            else totaisDia[dia]++;
+
+            if (!STATUS_AUSENCIA.has(st)) {
+              cT++;
+              totaisDia[dia]++;
+            }
 
             const texto = ["F", "FF", "FE", "FA"].includes(st) ? st : (st === "hora_extra" ? "HE" : "");
             const cls = [
@@ -792,16 +896,18 @@
               texto ? `code-${st}` : "",
             ].filter(Boolean).join(" ");
 
-            return `<td class="${cls}" title="Clique para alternar status (${formatarDataBr(iso)})" onclick="alternarCelula('${func.id}', '${iso}', '${st}')">${texto}</td>`;
+            return `<td class="${cls}" title="Sem marcação = Trabalho · Clique para alternar (${formatarDataBr(iso)})" onclick="alternarCelula('${func.id}', '${iso}', '${st}')">${texto}</td>`;
           }).join("");
 
           return `
             <tr>
               <td class="col-name" title="${func.nome} (Mat. ${func.matricula || "-"} · ${func.horario || "-"})">${func.nome}</td>
+              <td class="stat-val">${cT}</td>
               <td class="stat-val">${cF}</td>
               <td class="stat-val">${cFF}</td>
               <td class="stat-val">${cFE}</td>
               <td class="stat-val">${cFA}</td>
+              
               ${celulas}
             </tr>
           `;
@@ -814,28 +920,24 @@
             <div class="shift-header">
               <span class="shift-title">${turno}</span>
               ${horarioBadge ? `<span class="shift-hours">${horarioBadge}</span>` : ""}
-              <span class="count-pill">${lista.length} ${lista.length === 1 ? "analista" : "analistas"}</span>
+              <span class="count-pill">${lista.length}</span>
             </div>
             <div class="table-scroll" data-turno="${turno}">
               <table class="matrix">
                 <thead>
                   <tr>
-                    <th class="col-name">Analista</th>
+                    <th class="col-name">Colaborador</th>
+                    <th class="stat-t">T</th>
                     <th class="stat-f">F</th>
                     <th class="stat-ff">FF</th>
                     <th class="stat-fe">FE</th>
                     <th class="stat-fa">FA</th>
+                    
                     ${headDias}
                   </tr>
                 </thead>
                 <tbody>${linhas}</tbody>
-                <tfoot>
-                  <tr>
-                    <td class="col-name label-total">Trabalhando</td>
-                    <td colspan="4"></td>
-                    ${footDias}
-                  </tr>
-                </tfoot>
+                
               </table>
             </div>
           </div>
@@ -869,6 +971,7 @@
         });
         const idxEsc = state.escalas.findIndex((e) => e.funcionario_id === funcionarioId && e.data === data);
         if (idxEsc >= 0 && res && res.id) state.escalas[idxEsc] = res;
+        renderMatrizAdmin();
       } catch (err) {
         if (existente && anteriorStatus !== null) {
           existente.status = anteriorStatus;
@@ -902,6 +1005,56 @@
       });
     });
 
+    function opcoesColegasTroca(sol) {
+      const funcs = state.perfis.filter((p) => p.papel === "funcionario" && p.id !== sol.solicitante_id && p.ativo !== false);
+      return `<option value="">Selecione um colega...</option>` + funcs.map((f) => `
+        <option value="${f.id}" ${f.id === sol.colega_alvo_id ? "selected" : ""}>
+          ${f.nome}${f.matricula ? ` (Mat. ${f.matricula})` : ""} · ${f.turno || "Manhã"}
+        </option>
+      `).join("");
+    }
+
+    function renderDisponibilidadeHtml(solId) {
+      const dados = state.disponibilidadeCache[solId];
+      if (!dados || !Array.isArray(dados.dias)) return "";
+      const disponiveis = dados.dias.filter((d) => d.disponivel);
+      const chips = dados.dias.map((d) => {
+        if (d.disponivel) {
+          return `<button type="button" class="avail-chip" title="Clique para usar como data da troca" onclick="escolherDataTroca('${solId}', '${d.data}')">${formatarDataBr(d.data)} (Livre)</button>`;
+        }
+        return `<span class="avail-chip busy" title="Status: ${d.status}">${formatarDataBr(d.data)} (${d.status})</span>`;
+      }).join("");
+
+      return `
+        <div class="avail-box">
+          <div><strong>${dados.funcionario?.nome || "Colega"}</strong> · ${disponiveis.length} ${disponiveis.length === 1 ? "dia disponível" : "dias disponíveis"} no período (${formatarDataBr(dados.data_inicio)} a ${formatarDataBr(dados.data_fim)}):</div>
+          <div class="avail-chips">${chips}</div>
+        </div>
+      `;
+    }
+
+    window.escolherDataTroca = function(solId, isoData) {
+      const inp = $(`dtroca-${solId}`);
+      if (inp) inp.value = isoData;
+      toast(`Data de troca ${formatarDataBr(isoData)} preenchida.`);
+    };
+
+    window.consultarDisponibilidadeSol = async function(solId, dataAlvo) {
+      const sel = $(`col-${solId}`);
+      const colegaId = sel ? sel.value : "";
+      if (!colegaId) {
+        toast("Selecione um colaborador primeiro.");
+        return;
+      }
+      try {
+        const res = await api(`/api/escalas/disponibilidade?funcionario_id=${encodeURIComponent(colegaId)}&data_ref=${encodeURIComponent(dataAlvo)}`);
+        state.disponibilidadeCache[solId] = res;
+        renderSolicitacoesAdmin();
+      } catch (err) {
+        toast(err.message);
+      }
+    };
+
     function renderSolicitacoesAdmin() {
       const filtro = $("adm-filtro-sol").value;
       const lista = filtro ? state.solicitacoes.filter((s) => s.status === filtro) : state.solicitacoes;
@@ -910,34 +1063,53 @@
         box.innerHTML = `<p class="muted">Nenhuma solicitação encontrada.</p>`;
         return;
       }
-      box.innerHTML = lista.map((s) => `
-        <div class="item">
-          <div>
-            <strong>${s.solicitante_nome}</strong> (Mat. ${s.solicitante_matricula || "-"}) ·
-            <strong>${s.tipo.toUpperCase()}</strong> em <strong>${formatarDataBr(s.data_alvo)}</strong> ·
-            <span>[${s.status}]</span>
-          </div>
-          ${s.mensagem ? `<div>${s.mensagem}</div>` : ""}
-          ${s.colega_nome ? `<div class="muted">Troca com: ${s.colega_nome} (Mat. ${s.colega_matricula || "-"})</div>` : ""}
-          ${s.data_troca ? `<div class="muted">Data troca: ${formatarDataBr(s.data_troca)}</div>` : ""}
-          ${s.status === "pendente" ? `
-            <div class="row-actions">
-              <input id="obs-${s.id}" placeholder="Observação (opcional)" style="max-width: 240px;" />
-              <button type="button" class="btn ok sm" onclick="decidirSolicitacao('${s.id}', 'aprovada')">Aprovar</button>
-              <button type="button" class="btn err sm" onclick="decidirSolicitacao('${s.id}', 'recusada')">Recusar</button>
+      box.innerHTML = lista.map((s) => {
+        const isTroca = s.tipo === "troca";
+        return `
+          <div class="item">
+            <div>
+              <strong>${s.solicitante_nome}</strong> (Mat. ${s.solicitante_matricula || "-"}) ·
+              <strong>${s.tipo.toUpperCase()}</strong> em <strong>${formatarDataBr(s.data_alvo)}</strong> ·
+              <span>[${s.status}]</span>
             </div>
-          ` : (s.resposta_admin ? `<div class="muted">Resposta: ${s.resposta_admin}</div>` : "")}
-        </div>
-      `).join("");
+            ${s.mensagem ? `<div>${s.mensagem}</div>` : ""}
+            ${s.colega_nome ? `<div class="muted">Colega solicitado: ${s.colega_nome} (Mat. ${s.colega_matricula || "-"})</div>` : ""}
+            ${s.data_troca ? `<div class="muted">Data troca informada: ${formatarDataBr(s.data_troca)}</div>` : ""}
+            ${s.status === "pendente" ? `
+              ${isTroca ? `
+                <div class="row-actions">
+                  <select id="col-${s.id}" style="max-width: 260px;">${opcoesColegasTroca(s)}</select>
+                  <input id="dtroca-${s.id}" type="date" value="${s.data_troca || ""}" style="max-width: 175px;" />
+                  <button type="button" class="btn secondary sm" onclick="consultarDisponibilidadeSol('${s.id}', '${s.data_alvo}')">Ver datas disponíveis</button>
+                </div>
+                ${renderDisponibilidadeHtml(s.id)}
+              ` : ""}
+              <div class="row-actions">
+                <input id="obs-${s.id}" placeholder="Observação (opcional)" style="max-width: 240px;" />
+                <button type="button" class="btn ok sm" onclick="decidirSolicitacao('${s.id}', 'aprovada')">Aprovar</button>
+                <button type="button" class="btn err sm" onclick="decidirSolicitacao('${s.id}', 'recusada')">Recusar</button>
+              </div>
+            ` : (s.resposta_admin ? `<div class="muted">Resposta: ${s.resposta_admin}</div>` : "")}
+          </div>
+        `;
+      }).join("");
     }
 
     window.decidirSolicitacao = async function(id, decisao) {
       try {
         const obs = $(`obs-${id}`)?.value || "";
+        const colegaAlvoId = $(`col-${id}`)?.value || null;
+        const dataTroca = $(`dtroca-${id}`)?.value || null;
         const res = await api(`/api/solicitacoes/${id}/decidir`, {
           method: "PATCH",
-          body: JSON.stringify({ decisao, resposta_admin: obs }),
+          body: JSON.stringify({
+            decisao,
+            resposta_admin: obs,
+            colega_alvo_id: colegaAlvoId,
+            data_troca: dataTroca,
+          }),
         });
+        delete state.disponibilidadeCache[id];
         toast(res.alerta_cobertura || `Solicitação ${decisao}.`);
         await carregarDadosAdmin();
         renderSolicitacoesAdmin();
@@ -960,13 +1132,73 @@
         box.innerHTML = `<p class="muted">Nenhum usuário cadastrado.</p>`;
         return;
       }
-      box.innerHTML = state.perfis.map((p) => `
-        <div class="item">
-          <div><strong>${p.nome}</strong> · ${p.papel} ${p.matricula ? `· Mat. ${p.matricula}` : ""}</div>
-          <div class="muted">Turno: ${p.turno || "-"} · Horário: ${p.horario || "-"}${p.setor ? ` · Setor: ${p.setor}` : ""}</div>
-        </div>
-      `).join("");
+      box.innerHTML = state.perfis.map((p) => {
+        const statusTxt = p.ativo === false ? " · <span style='color:#dc2626;'>Inativo</span>" : "";
+        return `
+          <div class="item">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+              <div><strong>${p.nome}</strong> · ${p.papel} ${p.matricula ? `· Mat. ${p.matricula}` : ""}${statusTxt}</div>
+              <button type="button" class="btn secondary sm" onclick="abrirModalEditar('${p.id}')">Editar</button>
+            </div>
+            <div class="muted">Turno: ${p.turno || "-"} · Horário: ${p.horario || "-"}${p.setor ? ` · Setor: ${p.setor}` : ""}</div>
+          </div>
+        `;
+      }).join("");
     }
+
+    window.abrirModalEditar = function(perfilId) {
+      const p = state.perfis.find((item) => item.id === perfilId);
+      if (!p) return;
+      $("ep-id").value = p.id;
+      $("ep-nome").value = p.nome || "";
+      $("ep-papel").value = p.papel || "funcionario";
+      $("ep-matricula").value = p.matricula || "";
+
+      const turnoNorm = String(p.turno || "").toLowerCase().includes("tarde") ? "Tarde" : "Manhã";
+      $("ep-turno").value = turnoNorm;
+      $("ep-horario").value = p.horario || horarioPadraoTurno(turnoNorm);
+      $("ep-setor").value = p.setor || "";
+      $("ep-ativo").value = String(p.ativo !== false);
+
+      $("modal-editar-usuario").style.display = "flex";
+    };
+
+    $("btn-fechar-edit").addEventListener("click", () => {
+      $("modal-editar-usuario").style.display = "none";
+    });
+
+    $("p-turno").addEventListener("change", (e) => {
+      $("p-horario").value = horarioPadraoTurno(e.target.value);
+    });
+
+    $("ep-turno").addEventListener("change", (e) => {
+      $("ep-horario").value = horarioPadraoTurno(e.target.value);
+    });
+
+    $("form-editar-perfil").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const id = $("ep-id").value;
+      try {
+        await api(`/api/perfis/${id}`, {
+          method: "PATCH",
+          body: JSON.stringify({
+            nome: $("ep-nome").value,
+            papel: $("ep-papel").value,
+            matricula: $("ep-matricula").value || null,
+            turno: $("ep-turno").value,
+            horario: $("ep-horario").value,
+            setor: $("ep-setor").value || null,
+            ativo: $("ep-ativo").value === "true",
+          }),
+        });
+        $("modal-editar-usuario").style.display = "none";
+        toast("Usuário atualizado.");
+        await carregarDadosAdmin();
+        renderUsuariosAdmin();
+      } catch (err) {
+        toast(err.message);
+      }
+    });
 
     window.removerFeriado = async function(id) {
       try {
@@ -987,51 +1219,48 @@
       `).join("") || `<p class="muted">Sem registros de auditoria.</p>`;
     }
 
-    function listarDatasIntervalo(inicioStr, fimStr) {
-      const [y1, m1, d1] = inicioStr.split("-").map(Number);
-      const [y2, m2, d2] = fimStr.split("-").map(Number);
-      const atual = new Date(Date.UTC(y1, m1 - 1, d1));
-      const limite = new Date(Date.UTC(y2, m2 - 1, d2));
-      const datas = [];
-      while (atual <= limite) {
-        const y = atual.getUTCFullYear();
-        const m = String(atual.getUTCMonth() + 1).padStart(2, "0");
-        const d = String(atual.getUTCDate()).padStart(2, "0");
-        datas.push(`${y}-${m}-${d}`);
-        atual.setUTCDate(atual.getUTCDate() + 1);
-      }
-      return datas;
-    }
-
-    $("form-ferias").addEventListener("submit", async (e) => {
-      e.preventDefault();
+    async function aplicarFeriasOuLimpar(statusDestino) {
       const funcionarioId = $("ferias-func").value;
       const inicio = $("ferias-inicio").value;
       const fim = $("ferias-fim").value;
-      if (!funcionarioId || !inicio || !fim) return;
+      if (!funcionarioId || !inicio || !fim) {
+        toast("Selecione o funcionário, início e término.");
+        return;
+      }
       if (inicio > fim) {
         toast("A data de início deve ser anterior ou igual ao término.");
         return;
       }
 
-      const datas = listarDatasIntervalo(inicio, fim);
-      if (datas.length > 90) {
-        toast("Selecione um intervalo de até 90 dias por lançamento.");
-        return;
-      }
-
       try {
-        for (const data of datas) {
-          await api("/api/escalas/celula", {
-            method: "PUT",
-            body: JSON.stringify({ funcionario_id: funcionarioId, data, status: "FE" }),
-          });
+        const res = await api("/api/escalas/lote", {
+          method: "POST",
+          body: JSON.stringify({
+            funcionario_id: funcionarioId,
+            data_inicio: inicio,
+            data_fim: fim,
+            status: statusDestino,
+          }),
+        });
+        $("form-ferias").reset();
+        $("p-horario").value = horarioPadraoTurno($("p-turno").value);
+        if (statusDestino === "FE") {
+          toast(`Férias (FE) lançadas para ${res.atualizados} ${res.atualizados === 1 ? "dia" : "dias"}.`);
+        } else {
+          toast(`Férias removidas (${res.atualizados} ${res.atualizados === 1 ? "dia" : "dias"} voltaram para trabalho).`);
         }
-        e.target.reset();
-        toast(`Férias (FE) lançadas para ${datas.length} ${datas.length === 1 ? "dia" : "dias"}.`);
         await carregarDadosAdmin();
         renderGestaoAdmin();
       } catch (err) { toast(err.message); }
+    }
+
+    $("form-ferias").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      await aplicarFeriasOuLimpar("FE");
+    });
+
+    $("btn-limpar-ferias").addEventListener("click", async () => {
+      await aplicarFeriasOuLimpar("trabalho");
     });
 
     $("btn-sair").addEventListener("click", () => {
@@ -1041,10 +1270,12 @@
 
     $("btn-ano-ant").addEventListener("click", () => {
       state.ano--;
+      state.disponibilidadeCache = {};
       carregarDadosAdmin();
     });
     $("btn-ano-prox").addEventListener("click", () => {
       state.ano++;
+      state.disponibilidadeCache = {};
       carregarDadosAdmin();
     });
 
@@ -1057,14 +1288,15 @@
             nome: $("p-nome").value,
             papel: $("p-papel").value,
             matricula: $("p-matricula").value || null,
-            turno: $("p-turno").value || "MANHÃ",
-            horario: $("p-horario").value || "08:00-17:00",
+            turno: $("p-turno").value || "Manhã",
+            horario: $("p-horario").value || horarioPadraoTurno($("p-turno").value),
             setor: $("p-setor").value || null,
             login: $("p-login").value || null,
             senha: $("p-senha").value || null,
           }),
         });
         e.target.reset();
+        $("p-horario").value = horarioPadraoTurno($("p-turno").value);
         toast("Cadastro salvo.");
         await carregarDadosAdmin();
         renderGestaoAdmin();

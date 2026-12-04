@@ -3,7 +3,7 @@ API de Operação de Equipes e Escalas - escala_db (Flask + MongoDB)
 Coleções: perfil, ciclos, escalas, solicitacoes, auditoria, feriados
 """
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from functools import wraps
 import os
 from bson import ObjectId
@@ -41,12 +41,17 @@ STATUS_ESCALA_VALIDOS = {
     "trabalho", "folga", "F", "FF", "FE", "FA",
     "feriado", "ferias", "atestado", "hora_extra"
 }
+STATUS_AUSENCIA = {"folga", "F", "FF", "FE", "FA", "ferias", "atestado"}
 TIPOS_SOLICITACAO_VALIDOS = {"folga", "troca"}
 STATUS_SOLICITACAO_VALIDOS = {"pendente", "aprovada", "recusada", "cancelada"}
 
 
 def agora_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def hoje_local_iso() -> str:
+    return date.today().isoformat()
 
 
 def serializar_doc(doc: dict | None) -> dict | None:
@@ -156,16 +161,86 @@ def exigir_admin(f):
     return wrapper
 
 
-def contar_cobertura_dia(data: str, turno: str | None = None, setor: str | None = None) -> int:
-    filtro = {
+def definir_status_dia_funcionario(
+    funcionario: dict,
+    data: str,
+    status_dia: str,
+    ator_id: str,
+    ciclo_id: str | None = None,
+) -> dict:
+    """
+    Define o status de um dia para o funcionário.
+    Dias sem registro são considerados 'trabalho' por padrão; se já houver documento,
+    atualiza o status para manter o histórico consistente.
+    """
+    func_id = str(funcionario["_id"])
+    existente = col_escalas.find_one({"funcionario_id": func_id, "data": data})
+    if existente:
+        col_escalas.update_one(
+            {"_id": existente["_id"]},
+            {
+                "$set": {
+                    "status": status_dia,
+                    "turno": funcionario.get("turno") or existente.get("turno") or "MANHÃ",
+                    "horario": funcionario.get("horario") or existente.get("horario") or "08:00-17:00",
+                    "setor": funcionario.get("setor") or existente.get("setor") or "geral",
+                    "atualizado_em": agora_iso(),
+                }
+            },
+        )
+        return col_escalas.find_one({"_id": existente["_id"]})
+
+    doc = {
+        "ciclo_id": ciclo_id,
+        "funcionario_id": func_id,
+        "funcionario_nome": funcionario.get("nome"),
+        "matricula": funcionario.get("matricula"),
         "data": data,
-        "status": {"$in": ["trabalho", "hora_extra"]},
+        "turno": funcionario.get("turno") or "MANHÃ",
+        "horario": funcionario.get("horario") or "08:00-17:00",
+        "setor": funcionario.get("setor") or "geral",
+        "status": status_dia,
+        "observacao": None,
+        "publicada": True,
+        "criado_por": ator_id,
+        "criado_em": agora_iso(),
+        "atualizado_em": agora_iso(),
     }
+    res = col_escalas.insert_one(doc)
+    doc["_id"] = res.inserted_id
+    return doc
+
+
+def obter_status_efetivo_dia(funcionario_id: str, data: str) -> str:
+    """
+    Regra padrão: se não houver marcação (F, FF, FE, FA, HE...) no dia, é 'trabalho'.
+    """
+    esc = col_escalas.find_one({"funcionario_id": funcionario_id, "data": data})
+    return esc.get("status", "trabalho") if esc else "trabalho"
+
+
+def contar_cobertura_dia(data: str, turno: str | None = None, setor: str | None = None) -> int:
+    """
+    Conta quantos funcionários ativos do turno/setor estão trabalhando no dia
+    (lembrando que dias sem exceção marcada são 'trabalho' por padrão).
+    """
+    filtro_perf = {"papel": "funcionario", "ativo": {"$ne": False}}
     if turno:
-        filtro["turno"] = turno
-    if setor:
-        filtro["setor"] = setor
-    return col_escalas.count_documents(filtro)
+        filtro_perf["turno"] = turno
+    if setor and setor != "geral":
+        filtro_perf["setor"] = setor
+
+    funcionarios = list(col_perfil.find(filtro_perf, {"_id": 1}))
+    if not funcionarios:
+        return 0
+
+    ids_str = [str(f["_id"]) for f in funcionarios]
+    ausentes = col_escalas.count_documents({
+        "funcionario_id": {"$in": ids_str},
+        "data": data,
+        "status": {"$in": list(STATUS_AUSENCIA)},
+    })
+    return max(0, len(ids_str) - ausentes)
 
 
 # ============================================================================
@@ -317,6 +392,9 @@ def criar_perfil():
     if login_val and col_perfil.find_one({"login": login_val}):
         return jsonify({"erro": "Já existe um cadastro com este login."}), 409
 
+    turno_padrao = str(dados.get("turno", "")).strip() or "Manhã"
+    horario_default = "14:00-23:00" if turno_padrao.lower() == "tarde" else "08:00-17:00"
+
     novo = {
         "nome": nome,
         "matricula": matricula,
@@ -324,8 +402,8 @@ def criar_perfil():
         "email": email,
         "papel": papel,
         "setor": str(dados.get("setor", "")).strip() or None,
-        "turno": str(dados.get("turno", "")).strip() or "MANHÃ",
-        "horario": str(dados.get("horario", "")).strip() or "08:00-17:00",
+        "turno": turno_padrao,
+        "horario": str(dados.get("horario", "")).strip() or horario_default,
         "ativo": bool(dados.get("ativo", True)),
         "criado_em": agora_iso(),
     }
@@ -364,6 +442,16 @@ def atualizar_perfil(perfil_id: str):
             if campo in {"login", "email"} and val:
                 val = val.lower()
             campos[campo] = val or None
+
+    if "matricula" in campos and campos["matricula"]:
+        dup_mat = col_perfil.find_one({"matricula": campos["matricula"], "_id": {"$ne": oid}})
+        if dup_mat:
+            return jsonify({"erro": "Já existe outro cadastro com esta matrícula."}), 409
+
+    if "login" in campos and campos["login"]:
+        dup_log = col_perfil.find_one({"login": campos["login"], "_id": {"$ne": oid}})
+        if dup_log:
+            return jsonify({"erro": "Já existe outro cadastro com este login."}), 409
 
     if "papel" in dados:
         novo_papel = str(dados["papel"]).strip().lower()
@@ -562,7 +650,7 @@ def atualizar_ciclo(ciclo_id: str):
 
 
 # ============================================================================
-# ESCALAS (FUNCIONÁRIO VÊ APENAS A PRÓPRIA; ADMIN VÊ E EDITA TODAS)
+# ESCALAS (DIA SEM MARCAÇÃO = 'trabalho' POR PADRÃO)
 # ============================================================================
 
 @app.route("/api/escalas", methods=["GET"])
@@ -596,12 +684,79 @@ def listar_escalas():
     return jsonify({"total": len(docs), "escalas": docs}), 200
 
 
+@app.route("/api/escalas/disponibilidade", methods=["GET"])
+@exigir_admin
+def consultar_disponibilidade_colega():
+    """
+    Retorna a escala dia a dia de um colaborador em um intervalo (padrão: mês da data_ref),
+    destacando dias em que ele está trabalhando (disponível para troca) vs. dias com ausência.
+    """
+    funcionario_id = str(request.args.get("funcionario_id", "")).strip()
+    if not funcionario_id:
+        return jsonify({"erro": "Informe 'funcionario_id'."}), 400
+
+    func_oid = parse_object_id(funcionario_id)
+    funcionario = col_perfil.find_one({"_id": func_oid}) if func_oid else None
+    if not funcionario:
+        return jsonify({"erro": "Funcionário não encontrado."}), 404
+
+    data_ref = str(request.args.get("data_ref", "")).strip() or hoje_local_iso()
+    try:
+        ref_dt = date.fromisoformat(data_ref[:10])
+    except ValueError:
+        ref_dt = date.today()
+
+    inicio_default = ref_dt.replace(day=1)
+    if ref_dt.month == 12:
+        fim_default = ref_dt.replace(year=ref_dt.year + 1, month=1, day=1) - timedelta(days=1)
+    else:
+        fim_default = ref_dt.replace(month=ref_dt.month + 1, day=1) - timedelta(days=1)
+
+    data_inicio = str(request.args.get("data_inicio", "")).strip() or inicio_default.isoformat()
+    data_fim = str(request.args.get("data_fim", "")).strip() or fim_default.isoformat()
+
+    try:
+        dt_ini = date.fromisoformat(data_inicio)
+        dt_fim = date.fromisoformat(data_fim)
+    except ValueError:
+        return jsonify({"erro": "Datas inválidas. Use YYYY-MM-DD."}), 400
+
+    if dt_ini > dt_fim or (dt_fim - dt_ini).days > 62:
+        return jsonify({"erro": "Intervalo inválido (máximo 62 dias)."}), 400
+
+    registros = list(col_escalas.find({
+        "funcionario_id": funcionario_id,
+        "data": {"$gte": data_inicio, "$lte": data_fim},
+    }))
+    mapa_status = {r["data"]: r.get("status", "trabalho") for r in registros}
+
+    hoje_str = hoje_local_iso()
+    dias = []
+    atual = dt_ini
+    while atual <= dt_fim:
+        iso = atual.isoformat()
+        st = mapa_status.get(iso, "trabalho")
+        disponivel = (st not in STATUS_AUSENCIA) and (iso >= hoje_str)
+        dias.append({
+            "data": iso,
+            "status": st,
+            "disponivel": disponivel,
+        })
+        atual += timedelta(days=1)
+
+    return jsonify({
+        "funcionario": serializar_doc(funcionario),
+        "data_inicio": data_inicio,
+        "data_fim": data_fim,
+        "dias": dias,
+    }), 200
+
+
 @app.route("/api/escalas/celula", methods=["PUT"])
 @exigir_admin
 def salvar_celula_escala():
     """
-    Atalho para a matriz do Admin: define ou limpa (status='trabalho' ou vazio)
-    o código de um funcionário numa data específica.
+    Define o código de um funcionário numa data específica.
     """
     u = request.usuario_atual
     dados = request.get_json(silent=True) or {}
@@ -620,52 +775,71 @@ def salvar_celula_escala():
     if status_dia not in STATUS_ESCALA_VALIDOS:
         return jsonify({"erro": f"Status inválido: {status_dia}"}), 400
 
-    existente = col_escalas.find_one({"funcionario_id": funcionario_id, "data": data})
-    if existente:
-        col_escalas.update_one(
-            {"_id": existente["_id"]},
-            {
-                "$set": {
-                    "status": status_dia,
-                    "turno": funcionario.get("turno") or existente.get("turno") or "MANHÃ",
-                    "horario": funcionario.get("horario") or existente.get("horario") or "08:00-17:00",
-                    "setor": funcionario.get("setor") or existente.get("setor") or "geral",
-                    "atualizado_em": agora_iso(),
-                }
-            },
-        )
-        atualizado = col_escalas.find_one({"_id": existente["_id"]})
-        registrar_auditoria(
-            str(u["_id"]), u.get("nome", ""), u.get("papel", ""),
-            "editar_celula_escala", "escalas", str(existente["_id"]),
-            {"funcionario_id": funcionario_id, "data": data, "status": status_dia}
-        )
-        return jsonify(serializar_doc(atualizado)), 200
+    ciclo_id = str(dados.get("ciclo_id", "")).strip() or None
+    doc = definir_status_dia_funcionario(funcionario, data, status_dia, str(u["_id"]), ciclo_id)
 
-    doc = {
-        "ciclo_id": str(dados.get("ciclo_id", "")).strip() or None,
-        "funcionario_id": funcionario_id,
-        "funcionario_nome": funcionario.get("nome"),
-        "matricula": funcionario.get("matricula"),
-        "data": data,
-        "turno": funcionario.get("turno") or "MANHÃ",
-        "horario": funcionario.get("horario") or "08:00-17:00",
-        "setor": funcionario.get("setor") or "geral",
-        "status": status_dia,
-        "observacao": None,
-        "publicada": True,
-        "criado_por": str(u["_id"]),
-        "criado_em": agora_iso(),
-        "atualizado_em": agora_iso(),
-    }
-    res = col_escalas.insert_one(doc)
-    doc["_id"] = res.inserted_id
     registrar_auditoria(
         str(u["_id"]), u.get("nome", ""), u.get("papel", ""),
-        "criar_celula_escala", "escalas", str(res.inserted_id),
+        "salvar_celula_escala", "escalas", str(doc["_id"]),
         {"funcionario_id": funcionario_id, "data": data, "status": status_dia}
     )
-    return jsonify(serializar_doc(doc)), 201
+    return jsonify(serializar_doc(doc)), 200
+
+
+@app.route("/api/escalas/lote", methods=["POST"])
+@exigir_admin
+def salvar_escala_lote():
+    """
+    Lança ou limpa (voltando para 'trabalho') um status para um funcionário
+    em um intervalo de datas [data_inicio .. data_fim] de uma só vez.
+    """
+    u = request.usuario_atual
+    dados = request.get_json(silent=True) or {}
+    funcionario_id = str(dados.get("funcionario_id", "")).strip()
+    data_inicio = str(dados.get("data_inicio", "")).strip()
+    data_fim = str(dados.get("data_fim", "")).strip()
+    status_dia = str(dados.get("status", "trabalho")).strip()
+
+    if not funcionario_id or not data_inicio or not data_fim:
+        return jsonify({"erro": "Informe 'funcionario_id', 'data_inicio' e 'data_fim'."}), 400
+    if status_dia not in STATUS_ESCALA_VALIDOS:
+        return jsonify({"erro": f"Status inválido: {status_dia}"}), 400
+
+    func_oid = parse_object_id(funcionario_id)
+    funcionario = col_perfil.find_one({"_id": func_oid}) if func_oid else None
+    if not funcionario:
+        return jsonify({"erro": "Funcionário não encontrado."}), 404
+
+    try:
+        dt_ini = date.fromisoformat(data_inicio)
+        dt_fim = date.fromisoformat(data_fim)
+    except ValueError:
+        return jsonify({"erro": "Datas inválidas. Use YYYY-MM-DD."}), 400
+
+    if dt_ini > dt_fim:
+        return jsonify({"erro": "A data de início deve ser anterior ou igual ao término."}), 400
+    if (dt_fim - dt_ini).days > 90:
+        return jsonify({"erro": "Intervalo máximo permitido por lote é de 90 dias."}), 400
+
+    atual = dt_ini
+    total = 0
+    while atual <= dt_fim:
+        definir_status_dia_funcionario(funcionario, atual.isoformat(), status_dia, str(u["_id"]))
+        total += 1
+        atual += timedelta(days=1)
+
+    registrar_auditoria(
+        str(u["_id"]), u.get("nome", ""), u.get("papel", ""),
+        "salvar_escala_lote", "escalas", funcionario_id,
+        {"data_inicio": data_inicio, "data_fim": data_fim, "status": status_dia, "dias": total}
+    )
+    return jsonify({
+        "atualizados": total,
+        "funcionario_id": funcionario_id,
+        "status": status_dia,
+        "data_inicio": data_inicio,
+        "data_fim": data_fim,
+    }), 200
 
 
 @app.route("/api/escalas", methods=["POST"])
@@ -821,11 +995,14 @@ def criar_solicitacao():
     tipo = str(dados.get("tipo", "")).strip().lower()
     data_alvo = str(dados.get("data_alvo", "")).strip()
     mensagem = str(dados.get("mensagem", "")).strip()
+    hoje_str = hoje_local_iso()
 
     if tipo not in TIPOS_SOLICITACAO_VALIDOS:
         return jsonify({"erro": "'tipo' deve ser 'folga' ou 'troca'."}), 400
     if not data_alvo:
         return jsonify({"erro": "Informe 'data_alvo' (YYYY-MM-DD)."}), 400
+    if data_alvo < hoje_str:
+        return jsonify({"erro": "Não é permitido fazer solicitação para uma data anterior a hoje."}), 400
 
     escala_dia = col_escalas.find_one({"funcionario_id": uid, "data": data_alvo})
 
@@ -845,22 +1022,25 @@ def criar_solicitacao():
     colega_nome = None
     data_troca = str(dados.get("data_troca", "")).strip() or None
 
+    if data_troca and data_troca < hoje_str:
+        return jsonify({"erro": "A data para troca não pode ser anterior a hoje."}), 400
+
     if tipo == "troca":
         if not colega_matricula and not colega_alvo_id and not data_troca:
             return jsonify({
-                "erro": "Para 'troca', informe a matrícula do colega e/ou a data para troca."
+                "erro": "Para 'troca', informe o colaborador e/ou a data para troca."
             }), 400
         if colega_matricula:
             colega_doc = col_perfil.find_one({"matricula": colega_matricula})
             if not colega_doc:
-                return jsonify({"erro": "Matrícula do colega não encontrada."}), 404
+                return jsonify({"erro": "Matrícula do colaborador não encontrada."}), 404
             colega_alvo_id = str(colega_doc["_id"])
             colega_nome = colega_doc.get("nome")
         elif colega_alvo_id:
             c_oid = parse_object_id(colega_alvo_id)
             colega_doc = col_perfil.find_one({"_id": c_oid}) if c_oid else None
             if not colega_doc:
-                return jsonify({"erro": "Colega alvo não encontrado."}), 404
+                return jsonify({"erro": "Colaborador alvo não encontrado."}), 404
             colega_nome = colega_doc.get("nome")
             colega_matricula = colega_doc.get("matricula")
 
@@ -951,40 +1131,24 @@ def decidir_solicitacao(solicitacao_id: str):
     alerta_cobertura = None
 
     if decisao == "aprovada":
+        func_sol = col_perfil.find_one({"_id": parse_object_id(sol["solicitante_id"])})
         escala_oid = parse_object_id(sol.get("escala_id"))
         escala_sol = col_escalas.find_one({"_id": escala_oid}) if escala_oid else col_escalas.find_one({
             "funcionario_id": sol["solicitante_id"],
             "data": sol["data_alvo"],
         })
-        func_sol = col_perfil.find_one({"_id": parse_object_id(sol["solicitante_id"])})
 
-        if sol.get("tipo") == "folga":
-            if escala_sol:
-                col_escalas.update_one(
-                    {"_id": escala_sol["_id"]},
-                    {"$set": {"status": "F", "atualizado_em": agora_iso()}},
-                )
-            elif func_sol:
-                col_escalas.insert_one({
-                    "ciclo_id": None,
-                    "funcionario_id": sol["solicitante_id"],
-                    "funcionario_nome": func_sol.get("nome"),
-                    "matricula": func_sol.get("matricula"),
-                    "data": sol["data_alvo"],
-                    "turno": func_sol.get("turno") or "MANHÃ",
-                    "horario": func_sol.get("horario") or "08:00-17:00",
-                    "setor": func_sol.get("setor") or "geral",
-                    "status": "F",
-                    "publicada": True,
-                    "criado_por": admin_id,
-                    "criado_em": agora_iso(),
-                    "atualizado_em": agora_iso(),
-                })
+        if sol.get("tipo") == "folga" and func_sol:
+            definir_status_dia_funcionario(func_sol, sol["data_alvo"], "F", admin_id)
 
-            turno_ref = (escala_sol or func_sol or {}).get("turno")
-            setor_ref = (escala_sol or func_sol or {}).get("setor")
+            turno_ref = (escala_sol or func_sol).get("turno")
+            setor_ref = (escala_sol or func_sol).get("setor")
             cobertura_restante = contar_cobertura_dia(sol["data_alvo"], turno_ref, setor_ref)
-            ciclo = col_ciclos.find_one({"_id": parse_object_id(escala_sol.get("ciclo_id"))}) if (escala_sol and escala_sol.get("ciclo_id")) else None
+            ciclo = (
+                col_ciclos.find_one({"_id": parse_object_id(escala_sol.get("ciclo_id"))})
+                if (escala_sol and escala_sol.get("ciclo_id"))
+                else None
+            )
             minimo = ciclo.get("cobertura_minima") if ciclo else None
             if minimo is not None and cobertura_restante < minimo:
                 alerta_cobertura = (
@@ -992,39 +1156,44 @@ def decidir_solicitacao(solicitacao_id: str):
                     f"(mínimo configurado: {minimo})."
                 )
 
-        elif sol.get("tipo") == "troca" and escala_sol:
-            colega_id = sol.get("colega_alvo_id")
-            data_troca = sol.get("data_troca")
+        elif sol.get("tipo") == "troca" and func_sol:
+            colega_id = str(dados.get("colega_alvo_id") or sol.get("colega_alvo_id") or "").strip() or None
+            data_troca = str(dados.get("data_troca") or sol.get("data_troca") or "").strip() or None
+            data_alvo = sol["data_alvo"]
 
-            if colega_id and not data_troca:
-                c_doc = col_perfil.find_one({"_id": parse_object_id(colega_id)})
-                col_escalas.update_one(
-                    {"_id": escala_sol["_id"]},
-                    {
-                        "$set": {
-                            "funcionario_id": colega_id,
-                            "funcionario_nome": c_doc.get("nome") if c_doc else None,
-                            "matricula": c_doc.get("matricula") if c_doc else None,
-                            "atualizado_em": agora_iso(),
-                        }
-                    },
-                )
+            if colega_id:
+                func_col = col_perfil.find_one({"_id": parse_object_id(colega_id)})
+                if not func_col:
+                    return jsonify({"erro": "Colaborador selecionado para troca não encontrado."}), 404
+
+                if data_troca and data_troca != data_alvo:
+                    # Troca bilateral entre dois dias:
+                    # data_alvo: solicitante folga (F) e colega assume (trabalho)
+                    # data_troca: solicitante assume (trabalho) e colega folga (F)
+                    definir_status_dia_funcionario(func_sol, data_alvo, "F", admin_id)
+                    definir_status_dia_funcionario(func_col, data_alvo, "trabalho", admin_id)
+                    definir_status_dia_funcionario(func_sol, data_troca, "trabalho", admin_id)
+                    definir_status_dia_funcionario(func_col, data_troca, "F", admin_id)
+                else:
+                    # Troca de turno no mesmo dia (data_alvo):
+                    # solicitante ganha folga (F) e colega cobre (trabalho)
+                    definir_status_dia_funcionario(func_sol, data_alvo, "F", admin_id)
+                    definir_status_dia_funcionario(func_col, data_alvo, "trabalho", admin_id)
+
+                sol["colega_alvo_id"] = colega_id
+                sol["colega_nome"] = func_col.get("nome")
+                sol["colega_matricula"] = func_col.get("matricula")
+                sol["data_troca"] = data_troca
+
             elif data_troca:
-                escala_outra = col_escalas.find_one({
-                    "funcionario_id": sol["solicitante_id"],
-                    "data": data_troca,
-                })
-                if escala_outra:
-                    status_a = escala_sol.get("status", "trabalho")
-                    status_b = escala_outra.get("status", "F")
-                    col_escalas.update_one(
-                        {"_id": escala_sol["_id"]},
-                        {"$set": {"status": status_b, "atualizado_em": agora_iso()}},
-                    )
-                    col_escalas.update_one(
-                        {"_id": escala_outra["_id"]},
-                        {"$set": {"status": status_a, "atualizado_em": agora_iso()}},
-                    )
+                # Troca de folga entre duas datas do próprio solicitante
+                st_alvo = obter_status_efetivo_dia(sol["solicitante_id"], data_alvo)
+                st_troca = obter_status_efetivo_dia(sol["solicitante_id"], data_troca)
+                if st_alvo == st_troca:
+                    st_alvo, st_troca = "trabalho", "F"
+                definir_status_dia_funcionario(func_sol, data_alvo, st_troca, admin_id)
+                definir_status_dia_funcionario(func_sol, data_troca, st_alvo, admin_id)
+                sol["data_troca"] = data_troca
 
     col_solicitacoes.update_one(
         {"_id": oid},
@@ -1032,6 +1201,10 @@ def decidir_solicitacao(solicitacao_id: str):
             "$set": {
                 "status": decisao,
                 "resposta_admin": resposta_admin,
+                "colega_alvo_id": sol.get("colega_alvo_id"),
+                "colega_nome": sol.get("colega_nome"),
+                "colega_matricula": sol.get("colega_matricula"),
+                "data_troca": sol.get("data_troca"),
                 "decidido_por": admin_id,
                 "decidido_em": agora_iso(),
             }
