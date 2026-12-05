@@ -23,7 +23,7 @@
       --c-ff: #bae6fd;
       --c-fe: #86efac;
       --c-fa: #f5d0fe;
-      --c-he: #fde68a;
+      --c-fb: #fde68a;
       --ok: #16a34a;
       --err: #dc2626;
     }
@@ -40,7 +40,6 @@
     }
     body { padding-bottom: 48px; }
 
-    /* TOPBAR */
     header {
       background: var(--surface);
       border-bottom: 1px solid var(--border-light);
@@ -68,6 +67,7 @@
       justify-content: space-between;
       gap: 10px;
       width: 100%;
+      flex-wrap: wrap;
     }
     .header-left {
       display: flex;
@@ -109,7 +109,7 @@
       display: flex;
       align-items: center;
       gap: 8px;
-      flex-shrink: 0;
+      flex-wrap: wrap;
     }
     .user-badge {
       font-size: 0.82rem;
@@ -124,7 +124,6 @@
       .user-badge { max-width: 240px; }
     }
 
-    /* LEGENDA SIMPLES SEM ROLAGEM */
     .legend-row {
       display: flex;
       flex-wrap: wrap;
@@ -151,7 +150,7 @@
     .legend-swatch.ff { background: var(--c-ff); border-color: #7dd3fc; }
     .legend-swatch.fe { background: var(--c-fe); border-color: #4ade80; }
     .legend-swatch.fa { background: var(--c-fa); border-color: #e879f9; }
-    .legend-swatch.he { background: var(--c-he); border-color: #f59e0b; }
+    .legend-swatch.fb { background: var(--c-fb); border-color: #f59e0b; }
     .legend-swatch.hol { background: var(--holiday-bg); border-color: #fca5a5; }
 
     input, select, textarea, button {
@@ -165,6 +164,11 @@
       padding: 9px 12px;
       width: 100%;
       min-width: 0;
+    }
+    input:disabled, select:disabled {
+      background: #f1f5f9;
+      color: var(--muted);
+      cursor: not-allowed;
     }
 
     .btn {
@@ -220,7 +224,6 @@
       .container { padding: 0 20px; gap: 16px; }
     }
 
-    /* ANO EM CIMA DOS MESES */
     .period-block {
       display: flex;
       flex-direction: column;
@@ -277,7 +280,6 @@
       word-break: break-word;
     }
 
-    /* MENU SECUNDÁRIO ADMIN */
     .admin-subnav {
       display: flex;
       flex-direction: column;
@@ -299,7 +301,6 @@
       max-width: 100%;
     }
 
-    /* TABELA MATRIZ ESTILO PLANILHA */
     .shift-block {
       display: grid;
       gap: 8px;
@@ -317,15 +318,6 @@
       font-weight: 800;
       text-transform: uppercase;
       color: #0f172a;
-    }
-    .shift-hours {
-      font-size: 0.86rem;
-      font-weight: 700;
-      color: var(--muted);
-      background: #e2e8f0;
-      padding: 3px 10px;
-      border-radius: 999px;
-      font-variant-numeric: tabular-nums;
     }
     .count-pill {
       background: var(--navy);
@@ -354,12 +346,13 @@
       border: 1px solid var(--border-light);
       padding: 6px 4px;
       text-align: center;
-      height: 36px;
+      height: 44px;
     }
     table.matrix thead th {
       background: #f8fafc;
       font-weight: 700;
       color: #0f172a;
+      height: 36px;
     }
     table.matrix th.col-name, table.matrix td.col-name {
       position: sticky;
@@ -367,25 +360,62 @@
       z-index: 5;
       background: var(--surface);
       text-align: left;
-      padding-left: 10px;
-      min-width: 145px;
-      max-width: 145px;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
+      padding-left: 8px;
+      min-width: 175px;
+      max-width: 175px;
     }
     table.matrix thead th.col-name { background: #f8fafc; z-index: 6; }
     @media (min-width: 768px) {
       table.matrix th.col-name, table.matrix td.col-name {
-        min-width: 210px;
-        max-width: 210px;
-        padding-left: 12px;
+        min-width: 245px;
+        max-width: 245px;
+        padding-left: 10px;
       }
     }
+    .colab-cell-wrap {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+    .colab-info {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      line-height: 1.25;
+    }
+    .colab-nome {
+      font-weight: 600;
+      color: #0f172a;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .colab-sub {
+      font-size: 0.72rem;
+      color: var(--muted);
+      font-weight: 500;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      font-variant-numeric: tabular-nums;
+    }
+    .drag-handle {
+      cursor: grab;
+      color: var(--muted);
+      font-weight: 800;
+      flex-shrink: 0;
+      user-select: none;
+    }
+    .drag-handle:active { cursor: grabbing; }
+    tr.dragging, .item.dragging { opacity: 0.55; }
+    tr.drag-over, .item.drag-over { outline: 2px solid var(--navy); }
+
     table.matrix th.stat-f { background: var(--c-f); width: 30px; }
     table.matrix th.stat-ff { background: var(--c-ff); width: 30px; }
     table.matrix th.stat-fe { background: var(--c-fe); width: 30px; }
     table.matrix th.stat-fa { background: var(--c-fa); width: 30px; }
+    table.matrix th.stat-fb { background: var(--c-fb); width: 32px; }
     table.matrix th.stat-t { background: var(--c-trab); width: 32px; }
     table.matrix td.stat-val { font-weight: 600; width: 32px; }
 
@@ -419,19 +449,7 @@
     table.matrix td.cell-day.code-FF { background: var(--c-ff); color: #0f172a; }
     table.matrix td.cell-day.code-FE { background: var(--c-fe); color: #0f172a; }
     table.matrix td.cell-day.code-FA { background: var(--c-fa); color: #0f172a; }
-    table.matrix td.cell-day.code-hora_extra { background: var(--c-he); color: #0f172a; }
-
-    table.matrix tfoot td {
-      background: #f8fafc;
-      font-weight: 700;
-      color: #0f172a;
-    }
-    table.matrix tfoot td.label-total {
-      text-align: right;
-      padding-right: 8px;
-      color: var(--muted);
-      font-weight: 600;
-    }
+    table.matrix td.cell-day.code-FB, table.matrix td.cell-day.code-hora_extra { background: var(--c-fb); color: #0f172a; }
 
     .list { display: grid; gap: 10px; min-width: 0; }
     .item {
@@ -450,6 +468,7 @@
     @media (min-width: 860px) { .grid-2 { grid-template-columns: 1fr 1fr; gap: 16px; } }
     .form-2 { display: grid; gap: 10px; grid-template-columns: 1fr; }
     @media (min-width: 560px) { .form-2 { grid-template-columns: 1fr 1fr; } }
+    .span-full { grid-column: 1 / -1; }
 
     .avail-box {
       background: #fff;
@@ -526,11 +545,11 @@
       <div class="header-top-row">
         <div class="header-left">
           <span class="app-title">Escala</span>
-          <span class="role-badge">Administrador</span>
         </div>
 
         <div class="header-right">
           <span id="lbl-usuario-logado" class="user-badge"></span>
+          <a href="/index.html" class="btn sm" style="text-decoration:none; display:inline-flex; align-items:center; border-radius:8px;">Escala</a>
           <button type="button" class="btn secondary sm" id="btn-sair">Sair</button>
         </div>
       </div>
@@ -541,7 +560,7 @@
         <span class="legend-item"><span class="legend-swatch ff"></span>Feriado</span>
         <span class="legend-item"><span class="legend-swatch fe"></span>Férias</span>
         <span class="legend-item"><span class="legend-swatch fa"></span>Aniversário</span>
-        <span class="legend-item"><span class="legend-swatch he"></span>Hora Extra</span>
+        <span class="legend-item"><span class="legend-swatch fb"></span>Folga Banco</span>
         <span class="legend-item"><span class="legend-swatch hol"></span>Feriado</span>
       </div>
     </div>
@@ -551,9 +570,9 @@
     <div class="admin-subnav">
       <div class="period-block">
         <div class="year-nav">
-          <button type="button" class="icon-btn" id="btn-ano-ant">&lt;</button>
+          <button type="button" class="icon-btn" id="btn-ano-ant"><</button>
           <span id="lbl-ano">2026</span>
-          <button type="button" class="icon-btn" id="btn-ano-prox">&gt;</button>
+          <button type="button" class="icon-btn" id="btn-ano-prox">></button>
         </div>
         <div class="months-bar" id="months-bar-admin"></div>
       </div>
@@ -569,7 +588,7 @@
 
     <div class="holiday-line" id="holiday-line-admin"></div>
 
-    <!-- SUB-ABA: GRADE MENSAL POR TURNO -->
+    <!-- SUB-ABA: GRADE MENSAL POR PERÍODO -->
     <div id="adm-sec-matriz" class="list" style="gap: 18px;"></div>
 
     <!-- SUB-ABA: SOLICITAÇÕES -->
@@ -592,7 +611,7 @@
         <h3>Férias (FE)</h3>
         <p class="muted" style="margin:0 0 10px;">Lança férias no período ou limpa voltando os dias para trabalho.</p>
         <form id="form-ferias" class="form-2">
-          <select id="ferias-func" style="grid-column: 1 / -1;" required>
+          <select id="ferias-func" class="span-full" required>
             <option value="">Selecione o funcionário...</option>
           </select>
           <label class="muted">Início
@@ -601,7 +620,7 @@
           <label class="muted">Término
             <input id="ferias-fim" type="date" required />
           </label>
-          <div class="row-actions" style="grid-column: 1 / -1;">
+          <div class="row-actions span-full">
             <button type="submit" class="btn" style="flex:1;">Lançar férias</button>
             <button type="button" class="btn secondary" id="btn-limpar-ferias">Limpar férias</button>
           </div>
@@ -613,7 +632,7 @@
         <form id="form-feriado" class="form-2">
           <input id="fer-data" type="date" required />
           <input id="fer-nome" placeholder="Nome (ex.: Finados)" required />
-          <button type="submit" class="btn" style="grid-column: 1 / -1;">Adicionar feriado</button>
+          <button type="submit" class="btn span-full">Adicionar feriado</button>
         </form>
         <div id="adm-lista-feriados" class="list" style="margin-top: 12px;"></div>
       </div>
@@ -629,21 +648,28 @@
             <option value="funcionario">Funcionário</option>
             <option value="admin">Admin</option>
           </select>
-          <input id="p-matricula" placeholder="Nº Matrícula (obrigatório p/ func.)" />
+
           <select id="p-turno">
             <option value="Manhã">Manhã</option>
             <option value="Tarde">Tarde</option>
+            <option value="Madrugada">Madrugada</option>
           </select>
-          <input id="p-horario" placeholder="Horário" value="08:00-17:00" />
-          <input id="p-setor" placeholder="Setor (opcional)" />
-          <input id="p-login" placeholder="Login (se Admin)" />
-          <input id="p-senha" type="password" placeholder="Senha (se Admin)" />
-          <button type="submit" class="btn" style="grid-column: 1 / -1;">Salvar cadastro</button>
+          <input id="p-horario" placeholder="Horário (ex.: 06:00-15:00)" />
+
+          <input id="p-email" type="email" placeholder="E-mail (opcional / informativo)" class="span-full" />
+
+          <div id="p-admin-campos" class="span-full form-2" style="display:none;">
+            <input id="p-login" placeholder="Login do admin" />
+            <input id="p-senha" type="password" placeholder="Senha do admin" />
+          </div>
+
+          <button type="submit" class="btn span-full">Salvar cadastro</button>
         </form>
       </div>
 
       <div class="card">
         <h3>Usuários cadastrados</h3>
+        <p class="muted" style="margin:0 0 10px;">Arraste pelo ícone <strong>⋮⋮</strong> para mudar a ordem de exibição.</p>
         <div id="adm-lista-usuarios" class="list"></div>
       </div>
     </div>
@@ -669,18 +695,25 @@
           <option value="funcionario">Funcionário</option>
           <option value="admin">Admin</option>
         </select>
-        <input id="ep-matricula" placeholder="Nº Matrícula" />
+
         <select id="ep-turno">
           <option value="Manhã">Manhã</option>
           <option value="Tarde">Tarde</option>
+          <option value="Madrugada">Madrugada</option>
         </select>
-        <input id="ep-horario" placeholder="Horário" />
-        <input id="ep-setor" placeholder="Setor (opcional)" />
-        <select id="ep-ativo" style="grid-column: 1 / -1;">
+        <input id="ep-horario" placeholder="Horário (ex.: 06:00-15:00)" />
+
+        <input id="ep-email" type="email" placeholder="E-mail (opcional / informativo)" />
+        <select id="ep-ativo">
           <option value="true">Ativo</option>
           <option value="false">Inativo</option>
         </select>
-        <button type="submit" class="btn" style="grid-column: 1 / -1;">Salvar alterações</button>
+
+        <div id="ep-senha-box" class="span-full" style="display:none;">
+          <input id="ep-senha" type="password" placeholder="Nova senha (deixe em branco para manter)" autocomplete="new-password" />
+        </div>
+
+        <button type="submit" class="btn span-full">Salvar alterações</button>
       </form>
     </div>
   </div>
@@ -693,13 +726,39 @@
       "JUL", "AGO", "SET", "OUT", "NOV", "DEZ"
     ];
     const DIAS_SEM = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
-    const CICLO_CODIGOS = ["trabalho", "F", "FF", "FE", "FA", "hora_extra"];
-    const STATUS_AUSENCIA = new Set(["F", "folga", "FF", "FE", "ferias", "FA", "atestado", "feriado"]);
-    const HORARIO_POR_TURNO = {
-      "manhã": "08:00-17:00",
-      "manha": "08:00-17:00",
-      "tarde": "14:00-23:00",
-    };
+    const CICLO_CODIGOS = ["trabalho", "F", "FF", "FE", "FA", "FB"];
+    const STATUS_AUSENCIA = new Set(["F", "folga", "FF", "FE", "ferias", "FA", "FB", "atestado", "feriado"]);
+
+    const SEQUENCIA_PERIODOS = [
+      { chave: "manhã", rotulo: "MANHÃ" },
+      { chave: "tarde", rotulo: "TARDE" },
+      { chave: "madrugada", rotulo: "MADRUGADA" },
+    ];
+
+    function chavePeriodo(turno) {
+      const t = String(turno || "").trim().toLowerCase();
+      if (t === "manha" || t === "manhã") return "manhã";
+      if (t === "tarde") return "tarde";
+      if (t === "madrugada") return "madrugada";
+      return "manhã";
+    }
+
+    function normalizarTurnoSelect(turno) {
+      const c = chavePeriodo(turno);
+      if (c === "tarde") return "Tarde";
+      if (c === "madrugada") return "Madrugada";
+      return "Manhã";
+    }
+
+    function ordenarPorOrdemSalva(lista) {
+      return [...lista].sort((a, b) => {
+        const temA = typeof a.ordem === "number";
+        const temB = typeof b.ordem === "number";
+        if (temA && temB && a.ordem !== b.ordem) return a.ordem - b.ordem;
+        if (temA !== temB) return temA ? -1 : 1;
+        return String(a.nome || "").localeCompare(String(b.nome || ""), "pt-BR");
+      });
+    }
 
     const state = {
       perfil: JSON.parse(localStorage.getItem("escala_perfil") || "null"),
@@ -710,17 +769,13 @@
       feriados: [],
       solicitacoes: [],
       disponibilidadeCache: {},
+      dragId: null,
     };
 
     const $ = (id) => document.getElementById(id);
 
     if (!state.perfil || state.perfil.papel !== "admin") {
       window.location.href = "/";
-    }
-
-    function horarioPadraoTurno(turno) {
-      const chave = String(turno || "").trim().toLowerCase();
-      return HORARIO_POR_TURNO[chave] || "08:00-17:00";
     }
 
     function formatarDataBr(iso) {
@@ -737,6 +792,13 @@
       const d = new Date(iso);
       if (Number.isNaN(d.getTime())) return iso;
       return d.toLocaleString("pt-BR");
+    }
+
+    function formatarLinhaFeriados(feriadosDoMes) {
+      if (!feriadosDoMes.length) return "";
+      return "Feriados: " + feriadosDoMes
+        .map((f) => `${String(f.data).slice(8, 10)} ${f.nome}`)
+        .join(" - ");
     }
 
     function toast(msg) {
@@ -776,20 +838,17 @@
     function atualizarLinhaFeriados() {
       const prefixo = `${state.ano}-${String(state.mes + 1).padStart(2, "0")}-`;
       const doMes = state.feriados.filter((f) => f.data.startsWith(prefixo));
-      const el = $("holiday-line-admin");
-      el.textContent = doMes.length
-        ? "Feriados: " + doMes.map((f) => `${formatarDataBr(f.data)} – ${f.nome}`).join(" · ")
-        : "";
+      $("holiday-line-admin").textContent = formatarLinhaFeriados(doMes);
     }
 
     function popularSelectFerias() {
       const sel = $("ferias-func");
       if (!sel) return;
       const atual = sel.value;
-      const funcs = state.perfis.filter((p) => p.papel === "funcionario");
+      const funcs = ordenarPorOrdemSalva(state.perfis.filter((p) => p.papel === "funcionario"));
       sel.innerHTML =
         `<option value="">Selecione o funcionário...</option>` +
-        funcs.map((f) => `<option value="${f.id}">${f.nome}${f.matricula ? ` (Mat. ${f.matricula})` : ""}</option>`).join("");
+        funcs.map((f) => `<option value="${f.id}">${f.nome} (${f.matricula || "-"}) · ${normalizarTurnoSelect(f.turno)}</option>`).join("");
       if (atual && funcs.some((f) => f.id === atual)) sel.value = atual;
     }
 
@@ -813,7 +872,7 @@
         api("/api/solicitacoes"),
       ]);
 
-      state.perfis = resPerfis.perfis || [];
+      state.perfis = ordenarPorOrdemSalva(resPerfis.perfis || []);
       state.escalas = resEsc.escalas || [];
       state.feriados = resFer.feriados || [];
       state.solicitacoes = resSol.solicitacoes || [];
@@ -826,6 +885,68 @@
       renderMatrizAdmin();
     }
 
+    async function persistirNovaOrdem(listaOrdenadaIds) {
+      const itens = listaOrdenadaIds.map((id, idx) => ({ id, ordem: idx + 1 }));
+      for (const item of itens) {
+        const perf = state.perfis.find((p) => p.id === item.id);
+        if (perf) perf.ordem = item.ordem;
+      }
+      state.perfis = ordenarPorOrdemSalva(state.perfis);
+      renderMatrizAdmin();
+      renderUsuariosAdmin();
+
+      try {
+        await api("/api/perfis/reordenar", {
+          method: "PATCH",
+          body: JSON.stringify({ itens }),
+        });
+        toast("Ordem atualizada.");
+      } catch (err) {
+        toast(err.message);
+      }
+    }
+
+    function aplicarDragEmContainer(selectorItem, onReorderIds) {
+      const els = [...document.querySelectorAll(selectorItem)];
+      els.forEach((el) => {
+        el.draggable = true;
+        el.addEventListener("dragstart", (e) => {
+          state.dragId = el.dataset.id;
+          el.classList.add("dragging");
+          e.dataTransfer.effectAllowed = "move";
+        });
+        el.addEventListener("dragend", () => {
+          el.classList.remove("dragging");
+          els.forEach((item) => item.classList.remove("drag-over"));
+          state.dragId = null;
+        });
+        el.addEventListener("dragover", (e) => {
+          e.preventDefault();
+          if (!state.dragId || state.dragId === el.dataset.id) return;
+          el.classList.add("drag-over");
+        });
+        el.addEventListener("dragleave", () => {
+          el.classList.remove("drag-over");
+        });
+        el.addEventListener("drop", async (e) => {
+          e.preventDefault();
+          el.classList.remove("drag-over");
+          const origemId = state.dragId;
+          const alvoId = el.dataset.id;
+          if (!origemId || !alvoId || origemId === alvoId) return;
+
+          const idsAtuais = els.map((item) => item.dataset.id);
+          const idxOrigem = idsAtuais.indexOf(origemId);
+          const idxAlvo = idsAtuais.indexOf(alvoId);
+          if (idxOrigem < 0 || idxAlvo < 0) return;
+
+          idsAtuais.splice(idxOrigem, 1);
+          idsAtuais.splice(idxAlvo, 0, origemId);
+          await onReorderIds(idsAtuais);
+        });
+      });
+    }
+
     function renderMatrizAdmin() {
       const container = $("adm-sec-matriz");
       const scrollSalvos = {};
@@ -834,17 +955,21 @@
       });
       const pageScrollY = window.scrollY;
 
-      const funcionarios = state.perfis.filter((p) => p.papel === "funcionario" && p.ativo !== false);
+      const funcionarios = ordenarPorOrdemSalva(
+        state.perfis.filter((p) => p.papel === "funcionario" && p.ativo !== false)
+      );
       if (!funcionarios.length) {
         container.innerHTML = `<div class="card"><p class="muted">Nenhum funcionário ativo cadastrado. Vá em <strong>Usuários</strong> para adicionar.</p></div>`;
         return;
       }
 
-      const grupos = {};
+      const grupos = {
+        "manhã": [],
+        "tarde": [],
+        "madrugada": [],
+      };
       for (const f of funcionarios) {
-        const turno = (f.turno || "MANHÃ").toUpperCase();
-        grupos[turno] = grupos[turno] || [];
-        grupos[turno].push(f);
+        grupos[chavePeriodo(f.turno)].push(f);
       }
 
       const totalDias = new Date(state.ano, state.mes + 1, 0).getDate();
@@ -854,106 +979,132 @@
         mapaEsc[`${e.funcionario_id}|${e.data}`] = e;
       }
 
-      container.innerHTML = Object.entries(grupos).map(([turno, lista]) => {
-        const totaisDia = Array(totalDias + 1).fill(0);
-        const horariosUnicos = [...new Set(lista.map((p) => formatarHorarioTurno(p.horario)).filter(Boolean))];
-        const horarioBadge = horariosUnicos.length ? horariosUnicos.join(" / ") : "";
+      container.innerHTML = SEQUENCIA_PERIODOS
+        .filter((periodo) => grupos[periodo.chave].length > 0)
+        .map((periodo) => {
+          const lista = ordenarPorOrdemSalva(grupos[periodo.chave]);
 
-        const headDias = Array.from({ length: totalDias }, (_, i) => {
-          const dia = i + 1;
-          const iso = `${state.ano}-${String(state.mes + 1).padStart(2, "0")}-${String(dia).padStart(2, "0")}`;
-          const dow = DIAS_SEM[new Date(state.ano, state.mes, dia).getDay()];
-          const isFer = setFer.has(iso);
-          return `<th class="day-head ${isFer ? "holiday" : ""}"><span class="dow">${dow}</span>${dia}</th>`;
-        }).join("");
-
-        const linhas = lista.map((func) => {
-          let cF = 0, cFF = 0, cFE = 0, cFA = 0, cT = 0;
-
-          const celulas = Array.from({ length: totalDias }, (_, i) => {
+          const headDias = Array.from({ length: totalDias }, (_, i) => {
             const dia = i + 1;
             const iso = `${state.ano}-${String(state.mes + 1).padStart(2, "0")}-${String(dia).padStart(2, "0")}`;
-            const dowNum = new Date(state.ano, state.mes, dia).getDay();
-            const isWknd = dowNum === 0 || dowNum === 6;
+            const dow = DIAS_SEM[new Date(state.ano, state.mes, dia).getDay()];
             const isFer = setFer.has(iso);
-            const esc = mapaEsc[`${func.id}|${iso}`];
-            const st = esc ? esc.status : "trabalho";
+            return `<th class="day-head ${isFer ? "holiday" : ""}"><span class="dow">${dow}</span>${dia}</th>`;
+          }).join("");
 
-            if (st === "F" || st === "folga") cF++;
-            else if (st === "FF") cFF++;
-            else if (st === "FE" || st === "ferias") cFE++;
-            else if (st === "FA") cFA++;
+          const linhas = lista.map((func) => {
+            let cF = 0, cFF = 0, cFE = 0, cFA = 0, cFB = 0, cT = 0;
 
-            if (!STATUS_AUSENCIA.has(st)) {
-              cT++;
-              totaisDia[dia]++;
-            }
+            const celulas = Array.from({ length: totalDias }, (_, i) => {
+              const dia = i + 1;
+              const iso = `${state.ano}-${String(state.mes + 1).padStart(2, "0")}-${String(dia).padStart(2, "0")}`;
+              const dowNum = new Date(state.ano, state.mes, dia).getDay();
+              const isWknd = dowNum === 0 || dowNum === 6;
+              const isFer = setFer.has(iso);
+              const esc = mapaEsc[`${func.id}|${iso}`];
+              const stRaw = esc ? esc.status : "trabalho";
+              const st = (stRaw === "hora_extra" || stRaw === "HE") ? "FB" : stRaw;
 
-            const texto = ["F", "FF", "FE", "FA"].includes(st) ? st : (st === "hora_extra" ? "HE" : "");
-            const cls = [
-              "cell-day",
-              isWknd ? "weekend" : "",
-              isFer ? "holiday" : "",
-              texto ? `code-${st}` : "",
-            ].filter(Boolean).join(" ");
+              if (st === "F" || st === "folga") cF++;
+              else if (st === "FF") cFF++;
+              else if (st === "FE" || st === "ferias") cFE++;
+              else if (st === "FA") cFA++;
+              else if (st === "FB") cFB++;
 
-            return `<td class="${cls}" title="Sem marcação = Trabalho · Clique para alternar (${formatarDataBr(iso)})" onclick="alternarCelula('${func.id}', '${iso}', '${st}')">${texto}</td>`;
+              if (!STATUS_AUSENCIA.has(st)) {
+                cT++;
+              }
+
+              const texto = ["F", "FF", "FE", "FA", "FB"].includes(st) ? st : "";
+              const cls = [
+                "cell-day",
+                isWknd ? "weekend" : "",
+                isFer ? "holiday" : "",
+                texto ? `code-${st}` : "",
+              ].filter(Boolean).join(" ");
+
+              return `<td class="${cls}" title="Sem marcação = Trabalho · Clique para alternar (${formatarDataBr(iso)})" onclick="alternarCelula('${func.id}', '${iso}', '${st}')">${texto}</td>`;
+            }).join("");
+
+            const horFmt = formatarHorarioTurno(func.horario);
+            const subInfo = [
+              func.matricula ? `${func.matricula}` : "",
+              horFmt,
+            ].filter(Boolean).join(" · ");
+
+            return `
+              <tr data-id="${func.id}">
+                <td class="col-name" title="${func.nome}${subInfo ? ` · ${subInfo}` : ""}">
+                  <div class="colab-cell-wrap">
+                    <span class="drag-handle" title="Arraste para reordenar">⋮⋮</span>
+                    <div class="colab-info">
+                      <span class="colab-nome">${func.nome}</span>
+                      ${subInfo ? `<span class="colab-sub">${subInfo}</span>` : ""}
+                    </div>
+                  </div>
+                </td>
+                <td class="stat-val">${cT}</td>
+                <td class="stat-val">${cF}</td>
+                <td class="stat-val">${cFF}</td>
+                <td class="stat-val">${cFE}</td>
+                <td class="stat-val">${cFA}</td>
+                <td class="stat-val">${cFB}</td>
+                ${celulas}
+              </tr>
+            `;
           }).join("");
 
           return `
-            <tr>
-              <td class="col-name" title="${func.nome} (Mat. ${func.matricula || "-"} · ${func.horario || "-"})">${func.nome}</td>
-              <td class="stat-val">${cT}</td>
-              <td class="stat-val">${cF}</td>
-              <td class="stat-val">${cFF}</td>
-              <td class="stat-val">${cFE}</td>
-              <td class="stat-val">${cFA}</td>
-              
-              ${celulas}
-            </tr>
+            <div class="shift-block">
+              <div class="shift-header">
+                <span class="shift-title">${periodo.rotulo}</span>
+                <span class="count-pill">${lista.length}</span>
+              </div>
+              <div class="table-scroll" data-turno="${periodo.chave}">
+                <table class="matrix">
+                  <thead>
+                    <tr>
+                      <th class="col-name">Colaborador</th>
+                      <th class="stat-t">T</th>
+                      <th class="stat-f">F</th>
+                      <th class="stat-ff">FF</th>
+                      <th class="stat-fe">FE</th>
+                      <th class="stat-fa">FA</th>
+                      <th class="stat-fb">FB</th>
+                      ${headDias}
+                    </tr>
+                  </thead>
+                  <tbody>${linhas}</tbody>
+                </table>
+              </div>
+            </div>
           `;
         }).join("");
-
-        const footDias = Array.from({ length: totalDias }, (_, i) => `<td>${totaisDia[i + 1]}</td>`).join("");
-
-        return `
-          <div class="shift-block">
-            <div class="shift-header">
-              <span class="shift-title">${turno}</span>
-              ${horarioBadge ? `<span class="shift-hours">${horarioBadge}</span>` : ""}
-              <span class="count-pill">${lista.length}</span>
-            </div>
-            <div class="table-scroll" data-turno="${turno}">
-              <table class="matrix">
-                <thead>
-                  <tr>
-                    <th class="col-name">Colaborador</th>
-                    <th class="stat-t">T</th>
-                    <th class="stat-f">F</th>
-                    <th class="stat-ff">FF</th>
-                    <th class="stat-fe">FE</th>
-                    <th class="stat-fa">FA</th>
-                    
-                    ${headDias}
-                  </tr>
-                </thead>
-                <tbody>${linhas}</tbody>
-                
-              </table>
-            </div>
-          </div>
-        `;
-      }).join("");
 
       container.querySelectorAll(".table-scroll[data-turno]").forEach((el) => {
         const saved = scrollSalvos[el.dataset.turno];
         if (typeof saved === "number") el.scrollLeft = saved;
       });
       window.scrollTo(0, pageScrollY);
+
+      aplicarDragEmContainer("#adm-sec-matriz tbody tr[data-id]", async (idsReordenados) => {
+        const todosIds = ordenarPorOrdemSalva(state.perfis).map((p) => p.id);
+        const posicaoSet = new Set(idsReordenados);
+        const slots = [];
+        todosIds.forEach((id, idx) => {
+          if (posicaoSet.has(id)) slots.push(idx);
+        });
+        const novaOrdemGlobal = [...todosIds];
+        idsReordenados.forEach((id, idx) => {
+          if (slots[idx] !== undefined) novaOrdemGlobal[slots[idx]] = id;
+        });
+        await persistirNovaOrdem(novaOrdemGlobal);
+      });
     }
 
     window.alternarCelula = async function(funcionarioId, data, statusAtual) {
-      const idx = CICLO_CODIGOS.indexOf(statusAtual);
+      const normAtual = (statusAtual === "hora_extra" || statusAtual === "HE") ? "FB" : statusAtual;
+      const idx = CICLO_CODIGOS.indexOf(normAtual);
       const proximo = CICLO_CODIGOS[(idx + 1) % CICLO_CODIGOS.length];
 
       const existente = state.escalas.find((e) => e.funcionario_id === funcionarioId && e.data === data);
@@ -1007,10 +1158,12 @@
     });
 
     function opcoesColegasTroca(sol) {
-      const funcs = state.perfis.filter((p) => p.papel === "funcionario" && p.id !== sol.solicitante_id && p.ativo !== false);
+      const funcs = ordenarPorOrdemSalva(
+        state.perfis.filter((p) => p.papel === "funcionario" && p.id !== sol.solicitante_id && p.ativo !== false)
+      );
       return `<option value="">Selecione um colega...</option>` + funcs.map((f) => `
         <option value="${f.id}" ${f.id === sol.colega_alvo_id ? "selected" : ""}>
-          ${f.nome}${f.matricula ? ` (Mat. ${f.matricula})` : ""} · ${f.turno || "Manhã"}
+          ${f.nome} · ${normalizarTurnoSelect(f.turno)}
         </option>
       `).join("");
     }
@@ -1069,18 +1222,16 @@
         return `
           <div class="item">
             <div>
-              <strong>${s.solicitante_nome}</strong> (Mat. ${s.solicitante_matricula || "-"}) ·
+              <strong>${s.solicitante_nome}</strong> ·
               <strong>${s.tipo.toUpperCase()}</strong> em <strong>${formatarDataBr(s.data_alvo)}</strong> ·
               <span>[${s.status}]</span>
             </div>
             ${s.mensagem ? `<div>${s.mensagem}</div>` : ""}
-            ${s.colega_nome ? `<div class="muted">Colega solicitado: ${s.colega_nome} (Mat. ${s.colega_matricula || "-"})</div>` : ""}
-            ${s.data_troca ? `<div class="muted">Data troca informada: ${formatarDataBr(s.data_troca)}</div>` : ""}
+            ${s.colega_nome ? `<div class="muted">Colega solicitado: ${s.colega_nome}</div>` : ""}
             ${s.status === "pendente" ? `
               ${isTroca ? `
                 <div class="row-actions">
                   <select id="col-${s.id}" style="max-width: 260px;">${opcoesColegasTroca(s)}</select>
-                  <input id="dtroca-${s.id}" type="date" value="${s.data_troca || ""}" style="max-width: 175px;" />
                   <button type="button" class="btn secondary sm" onclick="consultarDisponibilidadeSol('${s.id}', '${s.data_alvo}')">Ver datas disponíveis</button>
                 </div>
                 ${renderDisponibilidadeHtml(s.id)}
@@ -1129,38 +1280,73 @@
 
     function renderUsuariosAdmin() {
       const box = $("adm-lista-usuarios");
-      if (!state.perfis.length) {
+      const ordenados = ordenarPorOrdemSalva(state.perfis);
+      if (!ordenados.length) {
         box.innerHTML = `<p class="muted">Nenhum usuário cadastrado.</p>`;
         return;
       }
-      box.innerHTML = state.perfis.map((p) => {
+      box.innerHTML = ordenados.map((p) => {
         const statusTxt = p.ativo === false ? " · <span style='color:#dc2626;'>Inativo</span>" : "";
+        const horarioTxt = p.horario ? ` · Horário: ${formatarHorarioTurno(p.horario)}` : "";
+        const detalhes = p.papel === "funcionario"
+          ? `Matrícula: <strong>${p.matricula || "-"}</strong> · Período: ${normalizarTurnoSelect(p.turno)}${horarioTxt}${p.email ? ` · E-mail: ${p.email}` : ""}`
+          : `Login: ${p.login || "-"}${p.email ? ` · E-mail: ${p.email}` : ""}`;
+
         return `
-          <div class="item">
+          <div class="item" data-id="${p.id}">
             <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-              <div><strong>${p.nome}</strong> · ${p.papel} ${p.matricula ? `· Mat. ${p.matricula}` : ""}${statusTxt}</div>
-              <button type="button" class="btn secondary sm" onclick="abrirModalEditar('${p.id}')">Editar</button>
+              <div><span class="drag-handle" title="Arraste para reordenar">⋮⋮</span><strong>${p.nome}</strong> · ${p.papel}${statusTxt}</div>
+              <div class="row-actions" style="margin-top:0;">
+                <button type="button" class="btn secondary sm" onclick="abrirModalEditar('${p.id}')">Editar</button>
+                <button type="button" class="btn err sm" onclick="excluirUsuario('${p.id}', '${String(p.nome || "").replace(/'/g, "\\'")}')">Excluir</button>
+              </div>
             </div>
-            <div class="muted">Turno: ${p.turno || "-"} · Horário: ${p.horario || "-"}${p.setor ? ` · Setor: ${p.setor}` : ""}</div>
+            <div class="muted">${detalhes}</div>
           </div>
         `;
       }).join("");
+
+      aplicarDragEmContainer("#adm-lista-usuarios .item[data-id]", async (idsReordenados) => {
+        await persistirNovaOrdem(idsReordenados);
+      });
+    }
+
+    window.excluirUsuario = async function(perfilId, nomeUsuario) {
+      if (!confirm(`Excluir o cadastro de "${nomeUsuario}"? Ele não aparecerá mais na escala pública, mas o histórico de lançamentos continuará salvo.`)) {
+        return;
+      }
+      try {
+        await api(`/api/perfis/${perfilId}`, { method: "DELETE" });
+        toast("Cadastro excluído.");
+        await carregarDadosAdmin();
+        renderUsuariosAdmin();
+      } catch (err) {
+        toast(err.message);
+      }
+    };
+
+    function alternarCamposAdminNovoPerfil() {
+      const isAdmin = $("p-papel").value === "admin";
+      $("p-admin-campos").style.display = isAdmin ? "grid" : "none";
+      $("p-login").required = isAdmin;
+      $("p-senha").required = isAdmin;
     }
 
     window.abrirModalEditar = function(perfilId) {
       const p = state.perfis.find((item) => item.id === perfilId);
       if (!p) return;
+      const turnoNorm = normalizarTurnoSelect(p.turno);
+      const ehProprioPerfil = Boolean(state.perfil && state.perfil.id === p.id);
+
       $("ep-id").value = p.id;
       $("ep-nome").value = p.nome || "";
       $("ep-papel").value = p.papel || "funcionario";
-      $("ep-matricula").value = p.matricula || "";
-
-      const turnoNorm = String(p.turno || "").toLowerCase().includes("tarde") ? "Tarde" : "Manhã";
       $("ep-turno").value = turnoNorm;
-      $("ep-horario").value = p.horario || horarioPadraoTurno(turnoNorm);
-      $("ep-setor").value = p.setor || "";
+      $("ep-horario").value = p.horario || "";
+      $("ep-email").value = p.email || "";
       $("ep-ativo").value = String(p.ativo !== false);
-
+      $("ep-senha").value = "";
+      $("ep-senha-box").style.display = ehProprioPerfil ? "block" : "none";
       $("modal-editar-usuario").style.display = "flex";
     };
 
@@ -1168,30 +1354,31 @@
       $("modal-editar-usuario").style.display = "none";
     });
 
-    $("p-turno").addEventListener("change", (e) => {
-      $("p-horario").value = horarioPadraoTurno(e.target.value);
-    });
-
-    $("ep-turno").addEventListener("change", (e) => {
-      $("ep-horario").value = horarioPadraoTurno(e.target.value);
-    });
+    $("p-papel").addEventListener("change", alternarCamposAdminNovoPerfil);
 
     $("form-editar-perfil").addEventListener("submit", async (e) => {
       e.preventDefault();
       const id = $("ep-id").value;
+      const payload = {
+        nome: $("ep-nome").value,
+        papel: $("ep-papel").value,
+        turno: $("ep-turno").value,
+        horario: $("ep-horario").value.trim() || null,
+        email: $("ep-email").value || null,
+        ativo: $("ep-ativo").value === "true",
+      };
+      const novaSenha = $("ep-senha").value.trim();
+      if (novaSenha) payload.senha = novaSenha;
+
       try {
-        await api(`/api/perfis/${id}`, {
+        const atualizado = await api(`/api/perfis/${id}`, {
           method: "PATCH",
-          body: JSON.stringify({
-            nome: $("ep-nome").value,
-            papel: $("ep-papel").value,
-            matricula: $("ep-matricula").value || null,
-            turno: $("ep-turno").value,
-            horario: $("ep-horario").value,
-            setor: $("ep-setor").value || null,
-            ativo: $("ep-ativo").value === "true",
-          }),
+          body: JSON.stringify(payload),
         });
+        if (state.perfil && state.perfil.id === id) {
+          state.perfil = Object.assign({}, state.perfil, atualizado);
+          localStorage.setItem("escala_perfil", JSON.stringify(state.perfil));
+        }
         $("modal-editar-usuario").style.display = "none";
         toast("Usuário atualizado.");
         await carregarDadosAdmin();
@@ -1244,7 +1431,6 @@
           }),
         });
         $("form-ferias").reset();
-        $("p-horario").value = horarioPadraoTurno($("p-turno").value);
         if (statusDestino === "FE") {
           toast(`Férias (FE) lançadas para ${res.atualizados} ${res.atualizados === 1 ? "dia" : "dias"}.`);
         } else {
@@ -1283,22 +1469,21 @@
     $("form-novo-perfil").addEventListener("submit", async (e) => {
       e.preventDefault();
       try {
-        await api("/api/perfis", {
+        const criado = await api("/api/perfis", {
           method: "POST",
           body: JSON.stringify({
             nome: $("p-nome").value,
             papel: $("p-papel").value,
-            matricula: $("p-matricula").value || null,
-            turno: $("p-turno").value || "Manhã",
-            horario: $("p-horario").value || horarioPadraoTurno($("p-turno").value),
-            setor: $("p-setor").value || null,
+            turno: $("p-turno").value,
+            horario: $("p-horario").value.trim() || null,
+            email: $("p-email").value || null,
             login: $("p-login").value || null,
             senha: $("p-senha").value || null,
           }),
         });
         e.target.reset();
-        $("p-horario").value = horarioPadraoTurno($("p-turno").value);
-        toast("Cadastro salvo.");
+        alternarCamposAdminNovoPerfil();
+        toast(criado.matricula ? `Cadastro salvo. Matrícula: ${criado.matricula}` : "Cadastro salvo.");
         await carregarDadosAdmin();
         renderGestaoAdmin();
         renderUsuariosAdmin();
@@ -1321,6 +1506,7 @@
 
     $("adm-filtro-sol").addEventListener("change", renderSolicitacoesAdmin);
 
+    alternarCamposAdminNovoPerfil();
     renderBarraMeses();
     carregarDadosAdmin();
   </script>

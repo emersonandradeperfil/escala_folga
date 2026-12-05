@@ -11,7 +11,7 @@ from bson.errors import InvalidId
 from dotenv import load_dotenv
 from flask import Flask, jsonify, request, send_from_directory
 from pymongo import MongoClient, ASCENDING, DESCENDING
-from pymongo.errors import ConfigurationError
+from pymongo.errors import ConfigurationError, DuplicateKeyError
 from werkzeug.security import generate_password_hash, check_password_hash
 
 load_dotenv()
@@ -38,12 +38,70 @@ col_auditoria = db["auditoria"]
 col_feriados = db["feriados"]
 
 STATUS_ESCALA_VALIDOS = {
-    "trabalho", "folga", "F", "FF", "FE", "FA",
+    "trabalho", "folga", "F", "FF", "FE", "FA", "FB",
     "feriado", "ferias", "atestado", "hora_extra"
 }
-STATUS_AUSENCIA = {"folga", "F", "FF", "FE", "FA", "ferias", "atestado"}
+STATUS_AUSENCIA = {"folga", "F", "FF", "FE", "FA", "FB", "ferias", "atestado"}
 TIPOS_SOLICITACAO_VALIDOS = {"folga", "troca"}
 STATUS_SOLICITACAO_VALIDOS = {"pendente", "aprovada", "recusada", "cancelada"}
+
+HORARIOS_PERIODO = {
+    "manhã": ("Manhã", "08:00-17:00"),
+    "manha": ("Manhã", "08:00-17:00"),
+    "tarde": ("Tarde", "14:00-23:00"),
+    "madrugada": ("Madrugada", "20:00-05:00"),
+}
+ORDEM_PERIODO = {
+    "manhã": 1,
+    "manha": 1,
+    "tarde": 2,
+    "madrugada": 3,
+}
+
+
+def eh_coordenador_master(doc: dict) -> bool:
+    return bool(doc.get("coordenador") is True or doc.get("master") is True)
+
+
+def normalizar_status_escala(status_raw: str | None) -> str:
+    st = str(status_raw or "trabalho").strip()
+    if st in {"hora_extra", "HE", "fb"}:
+        return "FB"
+    return st
+
+
+def normalizar_periodo_e_horario(turno_raw: str | None, horario_raw: str | None = None) -> tuple[str, str]:
+    chave = str(turno_raw or "").strip().lower()
+    turno_norm, horario_padrao = HORARIOS_PERIODO.get(chave, ("Manhã", "08:00-17:00"))
+    horario_final = str(horario_raw or "").strip() or horario_padrao
+    return (turno_norm, horario_final)
+
+
+def gerar_proxima_matricula() -> str:
+    maior_num = 0
+    for doc in col_perfil.find({"matricula": {"$ne": None}}, {"matricula": 1}):
+        mat = str(doc.get("matricula") or "").strip()
+        digitos = "".join(ch for ch in mat if ch.isdigit())
+        if digitos:
+            try:
+                val = int(digitos)
+                if val > maior_num:
+                    maior_num = val
+            except ValueError:
+                pass
+    return f"{maior_num + 1:04d}"
+
+
+def chave_ordenacao_perfil(doc: dict) -> tuple[int, int, str]:
+    ordem_raw = doc.get("ordem")
+    tem_ordem = 0 if isinstance(ordem_raw, (int, float)) else 1
+    ordem_val = int(ordem_raw) if isinstance(ordem_raw, (int, float)) else 999999
+    turno_norm = str(doc.get("turno") or "").strip().lower()
+    peso_turno = ORDEM_PERIODO.get(turno_norm, 99)
+    nome = str(doc.get("nome") or "").strip().lower()
+    if tem_ordem == 0:
+        return (0, ordem_val, nome)
+    return (1, peso_turno, nome)
 
 
 def agora_iso() -> str:
@@ -62,6 +120,8 @@ def serializar_doc(doc: dict | None) -> dict | None:
         item["id"] = str(item.pop("_id"))
     item.pop("senha_hash", None)
     item.pop("senha", None)
+    if "status" in item:
+        item["status"] = normalizar_status_escala(item["status"])
     for k, v in list(item.items()):
         if isinstance(v, ObjectId):
             item[k] = str(v)
@@ -99,19 +159,45 @@ def registrar_auditoria(
 
 
 def garantir_indices() -> None:
-    col_perfil.create_index([("matricula", ASCENDING)], sparse=True)
-    col_perfil.create_index([("login", ASCENDING)], sparse=True)
-    col_escalas.create_index([("funcionario_id", ASCENDING), ("data", ASCENDING)])
-    col_escalas.create_index([("data", ASCENDING), ("turno", ASCENDING)])
-    col_solicitacoes.create_index([("solicitante_id", ASCENDING), ("status", ASCENDING)])
-    col_auditoria.create_index([("criado_em", DESCENDING)])
-    col_feriados.create_index([("data", ASCENDING)], unique=True)
+    try:
+        info_indices = col_perfil.index_information()
+        for nome_idx, meta in info_indices.items():
+            if nome_idx == "_id_":
+                continue
+            campos = [c[0] for c in meta.get("key", [])]
+            if any(c in {"login", "matricula", "email"} for c in campos):
+                col_perfil.drop_index(nome_idx)
+    except Exception:
+        pass
+
+    try:
+        col_perfil.create_index(
+            [("matricula", ASCENDING)],
+            unique=True,
+            partialFilterExpression={"matricula": {"$type": "string"}},
+        )
+    except DuplicateKeyError:
+        col_perfil.create_index([("matricula", ASCENDING)], sparse=True)
+    except Exception:
+        pass
+
+    try:
+        col_perfil.create_index([("email", ASCENDING)], sparse=True)
+        col_perfil.create_index([("login", ASCENDING)], sparse=True)
+    except Exception:
+        pass
+
+    try:
+        col_escalas.create_index([("funcionario_id", ASCENDING), ("data", ASCENDING)])
+        col_escalas.create_index([("data", ASCENDING), ("turno", ASCENDING)])
+        col_solicitacoes.create_index([("solicitante_id", ASCENDING), ("status", ASCENDING)])
+        col_auditoria.create_index([("criado_em", DESCENDING)])
+        col_feriados.create_index([("data", ASCENDING)], unique=True)
+    except Exception:
+        pass
 
 
 def obter_usuario_atual():
-    """
-    Identifica o usuário via header 'X-User-Id', query 'usuario_id' ou JSON 'usuario_id'.
-    """
     dados_json = request.get_json(silent=True) if request.method in {"POST", "PUT", "PATCH"} else {}
     if not isinstance(dados_json, dict):
         dados_json = {}
@@ -169,15 +255,19 @@ def definir_status_dia_funcionario(
     ciclo_id: str | None = None,
 ) -> dict:
     func_id = str(funcionario["_id"])
+    status_norm = normalizar_status_escala(status_dia)
+    turno_norm, horario_padrao = normalizar_periodo_e_horario(
+        funcionario.get("turno"), funcionario.get("horario")
+    )
     existente = col_escalas.find_one({"funcionario_id": func_id, "data": data})
     if existente:
         col_escalas.update_one(
             {"_id": existente["_id"]},
             {
                 "$set": {
-                    "status": status_dia,
-                    "turno": funcionario.get("turno") or existente.get("turno") or "MANHÃ",
-                    "horario": funcionario.get("horario") or existente.get("horario") or "08:00-17:00",
+                    "status": status_norm,
+                    "turno": turno_norm,
+                    "horario": funcionario.get("horario") or existente.get("horario") or horario_padrao,
                     "setor": funcionario.get("setor") or existente.get("setor") or "geral",
                     "atualizado_em": agora_iso(),
                 }
@@ -190,11 +280,12 @@ def definir_status_dia_funcionario(
         "funcionario_id": func_id,
         "funcionario_nome": funcionario.get("nome"),
         "matricula": funcionario.get("matricula"),
+        "email": funcionario.get("email"),
         "data": data,
-        "turno": funcionario.get("turno") or "MANHÃ",
-        "horario": funcionario.get("horario") or "08:00-17:00",
+        "turno": turno_norm,
+        "horario": funcionario.get("horario") or horario_padrao,
         "setor": funcionario.get("setor") or "geral",
-        "status": status_dia,
+        "status": status_norm,
         "observacao": None,
         "publicada": True,
         "criado_por": ator_id,
@@ -208,7 +299,7 @@ def definir_status_dia_funcionario(
 
 def obter_status_efetivo_dia(funcionario_id: str, data: str) -> str:
     esc = col_escalas.find_one({"funcionario_id": funcionario_id, "data": data})
-    return esc.get("status", "trabalho") if esc else "trabalho"
+    return normalizar_status_escala(esc.get("status", "trabalho")) if esc else "trabalho"
 
 
 def contar_cobertura_dia(data: str, turno: str | None = None, setor: str | None = None) -> int:
@@ -218,7 +309,7 @@ def contar_cobertura_dia(data: str, turno: str | None = None, setor: str | None 
     if setor and setor != "geral":
         filtro_perf["setor"] = setor
 
-    funcionarios = list(col_perfil.find(filtro_perf, {"_id": 1}))
+    funcionarios = [f for f in col_perfil.find(filtro_perf, {"_id": 1, "coordenador": 1, "master": 1}) if not eh_coordenador_master(f)]
     if not funcionarios:
         return 0
 
@@ -335,20 +426,28 @@ def login_admin():
 def listar_perfis():
     u = request.usuario_atual
     if u.get("papel") == "admin":
-        docs = [serializar_doc(d) for d in col_perfil.find({}).sort("nome", ASCENDING)]
+        brutos = [d for d in col_perfil.find({}) if not eh_coordenador_master(d)]
+        brutos.sort(key=chave_ordenacao_perfil)
+        docs = [serializar_doc(d) for d in brutos]
         return jsonify({"total": len(docs), "perfis": docs}), 200
 
     filtro = {"papel": "funcionario", "ativo": {"$ne": False}}
     projecao = {
         "nome": 1,
+        "email": 1,
         "matricula": 1,
         "papel": 1,
         "setor": 1,
         "turno": 1,
         "horario": 1,
+        "ordem": 1,
         "ativo": 1,
+        "coordenador": 1,
+        "master": 1,
     }
-    docs = [serializar_doc(d) for d in col_perfil.find(filtro, projecao).sort("nome", ASCENDING)]
+    brutos = [d for d in col_perfil.find(filtro, projecao) if not eh_coordenador_master(d)]
+    brutos.sort(key=chave_ordenacao_perfil)
+    docs = [serializar_doc(d) for d in brutos]
     return jsonify({"total": len(docs), "perfis": docs}), 200
 
 
@@ -359,53 +458,101 @@ def criar_perfil():
     dados = request.get_json(silent=True) or {}
     nome = str(dados.get("nome", "")).strip()
     papel = str(dados.get("papel", "funcionario")).strip().lower()
+    email = str(dados.get("email", "")).strip().lower() or None
     matricula = str(dados.get("matricula", "")).strip() or None
     login_val = str(dados.get("login", "")).strip().lower() or None
-    email = str(dados.get("email", "")).strip().lower() or None
     senha = str(dados.get("senha", "")).strip()
 
     if not nome or papel not in {"admin", "funcionario"}:
-        return jsonify({"erro": "Informe 'nome' e 'papel' ('admin' ou 'funcionario')."}), 400
+        return jsonify({"erro": "Informe o nome completo e o perfil."}), 400
 
     if papel == "funcionario" and not matricula:
-        return jsonify({"erro": "Informe o número de matrícula do funcionário."}), 400
+        matricula = gerar_proxima_matricula()
 
     if papel == "admin" and (not (login_val or email) or not senha):
-        return jsonify({"erro": "Para admin, informe 'login' (ou 'email') e 'senha'."}), 400
+        return jsonify({"erro": "Para admin, informe login (ou e-mail) e senha."}), 400
 
     if matricula and col_perfil.find_one({"matricula": matricula}):
-        return jsonify({"erro": "Já existe um cadastro com esta matrícula."}), 409
+        if papel == "funcionario" and not dados.get("matricula"):
+            matricula = gerar_proxima_matricula()
+        else:
+            return jsonify({"erro": "Já existe um cadastro com esta matrícula."}), 409
 
     if login_val and col_perfil.find_one({"login": login_val}):
         return jsonify({"erro": "Já existe um cadastro com este login."}), 409
 
-    turno_padrao = str(dados.get("turno", "")).strip() or "Manhã"
-    horario_default = "14:00-23:00" if turno_padrao.lower() == "tarde" else "08:00-17:00"
+    turno_norm, horario_final = normalizar_periodo_e_horario(
+        dados.get("turno"), dados.get("horario")
+    )
+    total_existentes = col_perfil.count_documents({"papel": "funcionario", "ativo": {"$ne": False}})
 
     novo = {
         "nome": nome,
         "matricula": matricula,
-        "login": login_val,
         "email": email,
         "papel": papel,
-        "setor": str(dados.get("setor", "")).strip() or None,
-        "turno": turno_padrao,
-        "horario": str(dados.get("horario", "")).strip() or horario_default,
+        "turno": turno_norm,
+        "horario": horario_final,
+        "ordem": total_existentes + 1,
         "ativo": bool(dados.get("ativo", True)),
         "criado_em": agora_iso(),
     }
+    if login_val:
+        novo["login"] = login_val
+    if dados.get("setor") and str(dados.get("setor")).strip():
+        novo["setor"] = str(dados.get("setor")).strip()
     if senha:
         novo["senha_hash"] = generate_password_hash(senha)
 
-    res = col_perfil.insert_one(novo)
+    try:
+        res = col_perfil.insert_one(novo)
+    except DuplicateKeyError:
+        garantir_indices()
+        if papel == "funcionario" and not dados.get("matricula"):
+            novo["matricula"] = gerar_proxima_matricula()
+        res = col_perfil.insert_one(novo)
+
     novo["_id"] = res.inserted_id
 
     registrar_auditoria(
         str(u["_id"]), u.get("nome", ""), u.get("papel", ""),
         "criar_perfil", "perfil", str(res.inserted_id),
-        {"nome": nome, "papel": papel, "matricula": matricula}
+        {"nome": nome, "papel": papel, "matricula": novo.get("matricula"), "turno": turno_norm, "horario": horario_final}
     )
     return jsonify(serializar_doc(novo)), 201
+
+
+@app.route("/api/perfis/reordenar", methods=["PATCH"])
+@exigir_admin
+def reordenar_perfis():
+    u = request.usuario_atual
+    dados = request.get_json(silent=True) or {}
+    itens = dados.get("itens")
+    if not isinstance(itens, list):
+        return jsonify({"erro": "Informe 'itens' como lista de {id, ordem}."}), 400
+
+    atualizados = 0
+    for item in itens:
+        if not isinstance(item, dict):
+            continue
+        oid = parse_object_id(item.get("id"))
+        if not oid:
+            continue
+        try:
+            ordem_val = int(item.get("ordem"))
+        except (ValueError, TypeError):
+            continue
+        col_perfil.update_one(
+            {"_id": oid},
+            {"$set": {"ordem": ordem_val, "atualizado_em": agora_iso()}},
+        )
+        atualizados += 1
+
+    registrar_auditoria(
+        str(u["_id"]), u.get("nome", ""), u.get("papel", ""),
+        "reordenar_perfis", "perfil", None, {"atualizados": atualizados}
+    )
+    return jsonify({"atualizados": atualizados}), 200
 
 
 @app.route("/api/perfis/<perfil_id>", methods=["PATCH"])
@@ -422,13 +569,26 @@ def atualizar_perfil(perfil_id: str):
 
     dados = request.get_json(silent=True) or {}
     campos = {}
+    remover_campos = {}
 
-    for campo in ("nome", "matricula", "login", "email", "setor", "turno", "horario"):
+    for campo in ("nome", "email", "matricula", "login", "setor", "horario"):
         if campo in dados:
             val = str(dados[campo]).strip() if dados[campo] is not None else None
             if campo in {"login", "email"} and val:
                 val = val.lower()
             campos[campo] = val or None
+
+    if "ordem" in dados and dados["ordem"] is not None:
+        try:
+            campos["ordem"] = int(dados["ordem"])
+        except (ValueError, TypeError):
+            pass
+
+    if "turno" in dados:
+        turno_norm, horario_padrao = normalizar_periodo_e_horario(dados.get("turno"))
+        campos["turno"] = turno_norm
+        if "horario" not in dados or not str(dados.get("horario") or "").strip():
+            campos["horario"] = atual.get("horario") or horario_padrao
 
     if "matricula" in campos and campos["matricula"]:
         dup_mat = col_perfil.find_one({"matricula": campos["matricula"], "_id": {"$ne": oid}})
@@ -450,13 +610,19 @@ def atualizar_perfil(perfil_id: str):
         campos["ativo"] = bool(dados["ativo"])
 
     if "senha" in dados and str(dados["senha"]).strip():
+        if str(u["_id"]) != perfil_id:
+            return jsonify({"erro": "Você só pode alterar a sua própria senha."}), 403
         campos["senha_hash"] = generate_password_hash(str(dados["senha"]).strip())
+        remover_campos["senha"] = ""
 
     if not campos:
         return jsonify({"erro": "Nenhum campo válido enviado."}), 400
 
     campos["atualizado_em"] = agora_iso()
-    col_perfil.update_one({"_id": oid}, {"$set": campos})
+    operacao = {"$set": campos}
+    if remover_campos:
+        operacao["$unset"] = remover_campos
+    col_perfil.update_one({"_id": oid}, operacao)
     atualizado = col_perfil.find_one({"_id": oid})
 
     campos_aud = {k: v for k, v in campos.items() if k != "senha_hash"}
@@ -468,6 +634,35 @@ def atualizar_perfil(perfil_id: str):
         "atualizar_perfil", "perfil", perfil_id, {"alteracoes": campos_aud}
     )
     return jsonify(serializar_doc(atualizado)), 200
+
+
+@app.route("/api/perfis/<perfil_id>", methods=["DELETE"])
+@exigir_admin
+def excluir_perfil(perfil_id: str):
+    """
+    Remove apenas o cadastro da coleção 'perfil', preservando os lançamentos de
+    'escalas' para consulta de histórico no Admin.
+    """
+    u = request.usuario_atual
+    oid = parse_object_id(perfil_id)
+    if not oid:
+        return jsonify({"erro": "ID de perfil inválido."}), 400
+
+    if str(u["_id"]) == perfil_id:
+        return jsonify({"erro": "Não é possível excluir o próprio usuário logado."}), 400
+
+    atual = col_perfil.find_one({"_id": oid})
+    if not atual:
+        return jsonify({"erro": "Perfil não encontrado."}), 404
+
+    col_perfil.delete_one({"_id": oid})
+
+    registrar_auditoria(
+        str(u["_id"]), u.get("nome", ""), u.get("papel", ""),
+        "excluir_perfil", "perfil", perfil_id,
+        {"nome": atual.get("nome"), "matricula": atual.get("matricula"), "papel": atual.get("papel")}
+    )
+    return jsonify({"removido": True, "id": perfil_id}), 200
 
 
 # ============================================================================
@@ -642,20 +837,32 @@ def atualizar_ciclo(ciclo_id: str):
 
 @app.route("/api/escalas/publica", methods=["GET"])
 def escala_publica():
-    """
-    Visualização geral da escala de funcionários ativos (somente leitura).
-    """
     data_inicio = str(request.args.get("data_inicio", "")).strip()
     data_fim = str(request.args.get("data_fim", "")).strip()
     ano = str(request.args.get("ano", "")).strip()
 
-    funcionarios = [
-        serializar_doc(d)
-        for d in col_perfil.find(
+    brutos = [
+        d for d in col_perfil.find(
             {"papel": "funcionario", "ativo": {"$ne": False}},
-            {"nome": 1, "matricula": 1, "turno": 1, "horario": 1, "setor": 1},
-        ).sort("nome", ASCENDING)
+            {"nome": 1, "email": 1, "matricula": 1, "turno": 1, "horario": 1, "setor": 1, "ordem": 1, "coordenador": 1, "master": 1},
+        )
+        if not eh_coordenador_master(d)
     ]
+    brutos.sort(key=chave_ordenacao_perfil)
+    funcionarios = [serializar_doc(d) for d in brutos]
+
+    # Meses com alguma alteração (F, FF, FE, FA, FB, etc.) + mês atual sempre liberado
+    mes_atual = hoje_local_iso()[:7]
+    meses_set = {mes_atual}
+    for reg in col_escalas.find(
+        {"status": {"$nin": ["trabalho", None, ""]}},
+        {"data": 1},
+    ):
+        dt = str(reg.get("data") or "")
+        if len(dt) >= 7:
+            meses_set.add(dt[:7])
+
+    meses_disponiveis = sorted(meses_set)
 
     filtro_esc = {}
     if data_inicio or data_fim:
@@ -669,7 +876,7 @@ def escala_publica():
         serializar_doc(d)
         for d in col_escalas.find(
             filtro_esc,
-            {"funcionario_id": 1, "data": 1, "status": 1, "turno": 1, "horario": 1},
+            {"funcionario_id": 1, "funcionario_nome": 1, "matricula": 1, "data": 1, "status": 1, "turno": 1, "horario": 1},
         )
     ]
 
@@ -680,6 +887,7 @@ def escala_publica():
         "funcionarios": funcionarios,
         "escalas": escalas,
         "feriados": feriados,
+        "meses_disponiveis": meses_disponiveis,
     }), 200
 
 
@@ -754,7 +962,7 @@ def consultar_disponibilidade_colega():
         "funcionario_id": funcionario_id,
         "data": {"$gte": data_inicio, "$lte": data_fim},
     }))
-    mapa_status = {r["data"]: r.get("status", "trabalho") for r in registros}
+    mapa_status = {r["data"]: normalizar_status_escala(r.get("status", "trabalho")) for r in registros}
 
     hoje_str = hoje_local_iso()
     dias = []
@@ -785,7 +993,7 @@ def salvar_celula_escala():
     dados = request.get_json(silent=True) or {}
     funcionario_id = str(dados.get("funcionario_id", "")).strip()
     data = str(dados.get("data", "")).strip()
-    status_dia = str(dados.get("status", "trabalho")).strip()
+    status_dia = normalizar_status_escala(dados.get("status", "trabalho"))
 
     if not funcionario_id or not data:
         return jsonify({"erro": "Informe 'funcionario_id' e 'data'."}), 400
@@ -817,7 +1025,7 @@ def salvar_escala_lote():
     funcionario_id = str(dados.get("funcionario_id", "")).strip()
     data_inicio = str(dados.get("data_inicio", "")).strip()
     data_fim = str(dados.get("data_fim", "")).strip()
-    status_dia = str(dados.get("status", "trabalho")).strip()
+    status_dia = normalizar_status_escala(dados.get("status", "trabalho"))
 
     if not funcionario_id or not data_inicio or not data_fim:
         return jsonify({"erro": "Informe 'funcionario_id', 'data_inicio' e 'data_fim'."}), 400
@@ -869,7 +1077,7 @@ def criar_escala():
 
     funcionario_id = str(dados.get("funcionario_id", "")).strip()
     data = str(dados.get("data", "")).strip()
-    status_dia = str(dados.get("status", "trabalho")).strip()
+    status_dia = normalizar_status_escala(dados.get("status", "trabalho"))
 
     if not funcionario_id or not data:
         return jsonify({"erro": "Campos obrigatórios: 'funcionario_id' e 'data' (YYYY-MM-DD)."}), 400
@@ -888,14 +1096,20 @@ def criar_escala():
             "escala_existente_id": str(existente["_id"]),
         }), 409
 
+    turno_norm, horario_final = normalizar_periodo_e_horario(
+        dados.get("turno") or funcionario.get("turno"),
+        dados.get("horario") or funcionario.get("horario"),
+    )
+
     doc = {
         "ciclo_id": str(dados.get("ciclo_id", "")).strip() or None,
         "funcionario_id": funcionario_id,
         "funcionario_nome": funcionario.get("nome"),
         "matricula": funcionario.get("matricula"),
+        "email": funcionario.get("email"),
         "data": data,
-        "turno": str(dados.get("turno", funcionario.get("turno") or "MANHÃ")).strip(),
-        "horario": str(dados.get("horario", funcionario.get("horario") or "08:00-17:00")).strip(),
+        "turno": turno_norm,
+        "horario": horario_final,
         "setor": str(dados.get("setor", funcionario.get("setor") or "geral")).strip(),
         "status": status_dia,
         "observacao": str(dados.get("observacao", "")).strip() or None,
@@ -931,7 +1145,7 @@ def atualizar_escala(escala_id: str):
     campos = {}
 
     if "status" in dados:
-        novo_status = str(dados["status"]).strip()
+        novo_status = normalizar_status_escala(dados["status"])
         if novo_status not in STATUS_ESCALA_VALIDOS:
             return jsonify({"erro": f"Status inválido. Use um de: {sorted(STATUS_ESCALA_VALIDOS)}"}), 400
         campos["status"] = novo_status
@@ -1045,23 +1259,24 @@ def criar_solicitacao():
         return jsonify({"erro": "A data para troca não pode ser anterior a hoje."}), 400
 
     if tipo == "troca":
-        if not colega_matricula and not colega_alvo_id and not data_troca:
-            return jsonify({
-                "erro": "Para 'troca', informe o colaborador e/ou a data para troca."
-            }), 400
-        if colega_matricula:
-            colega_doc = col_perfil.find_one({"matricula": colega_matricula})
-            if not colega_doc:
-                return jsonify({"erro": "Matrícula do colaborador não encontrada."}), 404
-            colega_alvo_id = str(colega_doc["_id"])
-            colega_nome = colega_doc.get("nome")
-        elif colega_alvo_id:
+        if not colega_alvo_id and not colega_matricula:
+            return jsonify({"erro": "Selecione o colaborador para troca."}), 400
+
+        colega_doc = None
+        if colega_alvo_id:
             c_oid = parse_object_id(colega_alvo_id)
             colega_doc = col_perfil.find_one({"_id": c_oid}) if c_oid else None
-            if not colega_doc:
-                return jsonify({"erro": "Colaborador alvo não encontrado."}), 404
-            colega_nome = colega_doc.get("nome")
-            colega_matricula = colega_doc.get("matricula")
+        elif colega_matricula:
+            colega_doc = col_perfil.find_one({"matricula": colega_matricula})
+
+        if not colega_doc:
+            return jsonify({"erro": "Colaborador selecionado não encontrado."}), 404
+        if str(colega_doc["_id"]) == uid:
+            return jsonify({"erro": "Selecione outro colaborador para realizar a troca."}), 400
+
+        colega_alvo_id = str(colega_doc["_id"])
+        colega_nome = colega_doc.get("nome")
+        colega_matricula = colega_doc.get("matricula")
 
     doc = {
         "tipo": tipo,
@@ -1185,14 +1400,12 @@ def decidir_solicitacao(solicitacao_id: str):
                 if not func_col:
                     return jsonify({"erro": "Colaborador selecionado para troca não encontrado."}), 404
 
+                definir_status_dia_funcionario(func_sol, data_alvo, "F", admin_id)
+                definir_status_dia_funcionario(func_col, data_alvo, "trabalho", admin_id)
+
                 if data_troca and data_troca != data_alvo:
-                    definir_status_dia_funcionario(func_sol, data_alvo, "F", admin_id)
-                    definir_status_dia_funcionario(func_col, data_alvo, "trabalho", admin_id)
                     definir_status_dia_funcionario(func_sol, data_troca, "trabalho", admin_id)
                     definir_status_dia_funcionario(func_col, data_troca, "F", admin_id)
-                else:
-                    definir_status_dia_funcionario(func_sol, data_alvo, "F", admin_id)
-                    definir_status_dia_funcionario(func_col, data_alvo, "trabalho", admin_id)
 
                 sol["colega_alvo_id"] = colega_id
                 sol["colega_nome"] = func_col.get("nome")
