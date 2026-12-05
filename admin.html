@@ -81,15 +81,6 @@
       font-weight: 800;
       color: #0f172a;
     }
-    .role-badge {
-      font-size: 0.84rem;
-      font-weight: 700;
-      color: var(--navy);
-      background: #e2e8f0;
-      padding: 3px 10px;
-      border-radius: 999px;
-      white-space: nowrap;
-    }
     .icon-btn {
       background: var(--surface);
       border: 1px solid var(--border);
@@ -470,6 +461,29 @@
     @media (min-width: 560px) { .form-2 { grid-template-columns: 1fr 1fr; } }
     .span-full { grid-column: 1 / -1; }
 
+    .check-inline {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.86rem;
+      font-weight: 600;
+      color: var(--text);
+      cursor: pointer;
+      user-select: none;
+    }
+    .check-inline input[type="checkbox"] {
+      width: auto;
+      margin: 0;
+      cursor: pointer;
+    }
+
+    .search-row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+
     .avail-box {
       background: #fff;
       border: 1px solid var(--border);
@@ -570,9 +584,9 @@
     <div class="admin-subnav">
       <div class="period-block">
         <div class="year-nav">
-          <button type="button" class="icon-btn" id="btn-ano-ant"><</button>
+          <button type="button" class="icon-btn" id="btn-ano-ant">&lt;</button>
           <span id="lbl-ano">2026</span>
-          <button type="button" class="icon-btn" id="btn-ano-prox">></button>
+          <button type="button" class="icon-btn" id="btn-ano-prox">&gt;</button>
         </div>
         <div class="months-bar" id="months-bar-admin"></div>
       </div>
@@ -661,6 +675,10 @@
           <div id="p-admin-campos" class="span-full form-2" style="display:none;">
             <input id="p-login" placeholder="Login do admin" />
             <input id="p-senha" type="password" placeholder="Senha do admin" />
+            <label class="check-inline span-full">
+              <input type="checkbox" id="p-exibir-escala" />
+              Exibir este admin na escala (/index.html)
+            </label>
           </div>
 
           <button type="submit" class="btn span-full">Salvar cadastro</button>
@@ -668,8 +686,17 @@
       </div>
 
       <div class="card">
-        <h3>Usuários cadastrados</h3>
-        <p class="muted" style="margin:0 0 10px;">Arraste pelo ícone <strong>⋮⋮</strong> para mudar a ordem de exibição.</p>
+        <div class="row-actions" style="justify-content: space-between; margin-bottom: 6px;">
+          <h3 style="margin:0;">Usuários cadastrados</h3>
+          <button type="button" class="btn secondary sm" id="btn-minha-senha">Meu Perfil</button>
+        </div>
+        <p class="muted" style="margin:0 0 10px;">Busque por <strong>nome</strong> ou <strong>matrícula</strong> · Arraste pelo ícone <strong>⋮⋮</strong> para reordenar.</p>
+
+        <div class="search-row">
+          <input id="busca-usuario" type="search" placeholder="Buscar por nome ou matrícula..." autocomplete="off" />
+          <button type="button" class="btn secondary sm" id="btn-limpar-busca">Limpar</button>
+        </div>
+
         <div id="adm-lista-usuarios" class="list"></div>
       </div>
     </div>
@@ -709,9 +736,22 @@
           <option value="false">Inativo</option>
         </select>
 
-        <div id="ep-senha-box" class="span-full" style="display:none;">
-          <input id="ep-senha" type="password" placeholder="Nova senha (deixe em branco para manter)" autocomplete="new-password" />
+        <div id="ep-admin-campos" class="span-full form-2" style="display:none;">
+          <input id="ep-login" placeholder="Login do admin" />
+          <input id="ep-senha" type="password" placeholder="Nova senha do admin (vazio mantém atual)" autocomplete="new-password" />
+          <label class="check-inline span-full">
+            <input type="checkbox" id="ep-exibir-escala" />
+            Exibir este admin na escala (/index.html)
+          </label>
         </div>
+
+        <div id="ep-senha-propria-box" class="span-full" style="display:none;">
+          <input id="ep-senha-propria" type="password" placeholder="Nova senha da minha conta (deixe em branco para manter)" autocomplete="new-password" />
+        </div>
+
+        <p id="ep-aviso-coord" class="muted span-full" style="display:none; margin:0; color:#b45309;">
+          A senha de outro coordenador não pode ser alterada por este painel.
+        </p>
 
         <button type="submit" class="btn span-full">Salvar alterações</button>
       </form>
@@ -760,6 +800,24 @@
       });
     }
 
+    function rotuloPapel(p) {
+      const papel = String(p?.papel || "").toLowerCase();
+      const cargo = String(p?.cargo || "").toLowerCase();
+      if (papel === "coordenador" || cargo === "coordenador") return "coordenador";
+      return papel || "funcionario";
+    }
+
+    function ehCoordenador(p) {
+      return rotuloPapel(p) === "coordenador";
+    }
+
+    function apareceNaEscalaPublica(p) {
+      if (!p || p.ativo === false) return false;
+      if (p.papel === "funcionario") return true;
+      if (p.papel === "admin") return Boolean(p.exibir_escala);
+      return false;
+    }
+
     const state = {
       perfil: JSON.parse(localStorage.getItem("escala_perfil") || "null"),
       ano: new Date().getFullYear(),
@@ -769,6 +827,7 @@
       feriados: [],
       solicitacoes: [],
       disponibilidadeCache: {},
+      buscaUsuario: "",
       dragId: null,
     };
 
@@ -845,9 +904,9 @@
       const sel = $("ferias-func");
       if (!sel) return;
       const atual = sel.value;
-      const funcs = ordenarPorOrdemSalva(state.perfis.filter((p) => p.papel === "funcionario"));
+      const funcs = ordenarPorOrdemSalva(state.perfis.filter(apareceNaEscalaPublica));
       sel.innerHTML =
-        `<option value="">Selecione o funcionário...</option>` +
+        `<option value="">Selecione o colaborador...</option>` +
         funcs.map((f) => `<option value="${f.id}">${f.nome} (${f.matricula || "-"}) · ${normalizarTurnoSelect(f.turno)}</option>`).join("");
       if (atual && funcs.some((f) => f.id === atual)) sel.value = atual;
     }
@@ -956,10 +1015,10 @@
       const pageScrollY = window.scrollY;
 
       const funcionarios = ordenarPorOrdemSalva(
-        state.perfis.filter((p) => p.papel === "funcionario" && p.ativo !== false)
+        state.perfis.filter(apareceNaEscalaPublica)
       );
       if (!funcionarios.length) {
-        container.innerHTML = `<div class="card"><p class="muted">Nenhum funcionário ativo cadastrado. Vá em <strong>Usuários</strong> para adicionar.</p></div>`;
+        container.innerHTML = `<div class="card"><p class="muted">Nenhum colaborador ativo na grade. Vá em <strong>Usuários</strong> para adicionar ou ativar a exibição.</p></div>`;
         return;
       }
 
@@ -1159,7 +1218,7 @@
 
     function opcoesColegasTroca(sol) {
       const funcs = ordenarPorOrdemSalva(
-        state.perfis.filter((p) => p.papel === "funcionario" && p.id !== sol.solicitante_id && p.ativo !== false)
+        state.perfis.filter((p) => apareceNaEscalaPublica(p) && p.id !== sol.solicitante_id)
       );
       return `<option value="">Selecione um colega...</option>` + funcs.map((f) => `
         <option value="${f.id}" ${f.id === sol.colega_alvo_id ? "selected" : ""}>
@@ -1280,22 +1339,32 @@
 
     function renderUsuariosAdmin() {
       const box = $("adm-lista-usuarios");
-      const ordenados = ordenarPorOrdemSalva(state.perfis);
+      const termo = String(state.buscaUsuario || "").trim().toLowerCase();
+      const ordenados = ordenarPorOrdemSalva(state.perfis).filter((p) => {
+        if (!termo) return true;
+        const nome = String(p.nome || "").toLowerCase();
+        const mat = String(p.matricula || "").toLowerCase();
+        return nome.includes(termo) || mat.includes(termo);
+      });
+
       if (!ordenados.length) {
-        box.innerHTML = `<p class="muted">Nenhum usuário cadastrado.</p>`;
+        box.innerHTML = `<p class="muted">${termo ? "Nenhum usuário encontrado para essa busca." : "Nenhum usuário cadastrado."}</p>`;
         return;
       }
+
       box.innerHTML = ordenados.map((p) => {
+        const papelExibido = rotuloPapel(p);
         const statusTxt = p.ativo === false ? " · <span style='color:#dc2626;'>Inativo</span>" : "";
         const horarioTxt = p.horario ? ` · Horário: ${formatarHorarioTurno(p.horario)}` : "";
-        const detalhes = p.papel === "funcionario"
+        const escalaAdminTxt = papelExibido === "admin" ? ` · Na escala: <strong>${p.exibir_escala ? "Sim" : "Não"}</strong>` : "";
+        const detalhes = papelExibido === "funcionario"
           ? `Matrícula: <strong>${p.matricula || "-"}</strong> · Período: ${normalizarTurnoSelect(p.turno)}${horarioTxt}${p.email ? ` · E-mail: ${p.email}` : ""}`
-          : `Login: ${p.login || "-"}${p.email ? ` · E-mail: ${p.email}` : ""}`;
+          : `Matrícula: <strong>${p.matricula || "-"}</strong> · Login: ${p.login || "-"}${escalaAdminTxt}${horarioTxt}${p.email ? ` · E-mail: ${p.email}` : ""}`;
 
         return `
           <div class="item" data-id="${p.id}">
             <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-              <div><span class="drag-handle" title="Arraste para reordenar">⋮⋮</span><strong>${p.nome}</strong> · ${p.papel}${statusTxt}</div>
+              <div><span class="drag-handle" title="Arraste para reordenar">⋮⋮</span><strong>${p.nome}</strong> · ${papelExibido}${statusTxt}</div>
               <div class="row-actions" style="margin-top:0;">
                 <button type="button" class="btn secondary sm" onclick="abrirModalEditar('${p.id}')">Editar</button>
                 <button type="button" class="btn err sm" onclick="excluirUsuario('${p.id}', '${String(p.nome || "").replace(/'/g, "\\'")}')">Excluir</button>
@@ -1306,9 +1375,11 @@
         `;
       }).join("");
 
-      aplicarDragEmContainer("#adm-lista-usuarios .item[data-id]", async (idsReordenados) => {
-        await persistirNovaOrdem(idsReordenados);
-      });
+      if (!termo) {
+        aplicarDragEmContainer("#adm-lista-usuarios .item[data-id]", async (idsReordenados) => {
+          await persistirNovaOrdem(idsReordenados);
+        });
+      }
     }
 
     window.excluirUsuario = async function(perfilId, nomeUsuario) {
@@ -1330,45 +1401,125 @@
       $("p-admin-campos").style.display = isAdmin ? "grid" : "none";
       $("p-login").required = isAdmin;
       $("p-senha").required = isAdmin;
+      if (!isAdmin) $("p-exibir-escala").checked = false;
     }
 
-    window.abrirModalEditar = function(perfilId) {
+    function alternarCamposAdminEditarPerfil(perfilAtual) {
+      const isAdmin = $("ep-papel").value === "admin";
+      const alvoId = $("ep-id").value;
+      const ehProprioPerfil = Boolean(state.perfil && state.perfil.id === alvoId);
+      const ehOutroCoord = !ehProprioPerfil && ehCoordenador(perfilAtual);
+
+      $("ep-admin-campos").style.display = isAdmin ? "grid" : "none";
+      $("ep-login").required = isAdmin;
+
+      const jaTemCredencial = Boolean(perfilAtual && (perfilAtual.login || perfilAtual.tem_senha));
+
+      if (ehOutroCoord) {
+        $("ep-senha").value = "";
+        $("ep-senha").disabled = true;
+        $("ep-senha").required = false;
+        $("ep-senha").style.display = "none";
+        $("ep-senha-propria-box").style.display = "none";
+        $("ep-aviso-coord").style.display = "block";
+      } else {
+        $("ep-aviso-coord").style.display = "none";
+        $("ep-senha").disabled = false;
+        $("ep-senha").style.display = "block";
+        $("ep-senha").required = isAdmin && !jaTemCredencial;
+
+        if (isAdmin) {
+          $("ep-senha-propria-box").style.display = "none";
+        } else {
+          $("ep-senha-propria-box").style.display = ehProprioPerfil ? "block" : "none";
+        }
+      }
+    }
+
+    window.abrirModalEditar = function(perfilId, focarSenha = false) {
       const p = state.perfis.find((item) => item.id === perfilId);
       if (!p) return;
       const turnoNorm = normalizarTurnoSelect(p.turno);
       const ehProprioPerfil = Boolean(state.perfil && state.perfil.id === p.id);
+      const ehOutroCoord = !ehProprioPerfil && ehCoordenador(p);
 
       $("ep-id").value = p.id;
       $("ep-nome").value = p.nome || "";
-      $("ep-papel").value = p.papel || "funcionario";
+      $("ep-papel").value = p.papel === "admin" ? "admin" : "funcionario";
       $("ep-turno").value = turnoNorm;
       $("ep-horario").value = p.horario || "";
       $("ep-email").value = p.email || "";
       $("ep-ativo").value = String(p.ativo !== false);
+      $("ep-login").value = p.login || "";
       $("ep-senha").value = "";
-      $("ep-senha-box").style.display = ehProprioPerfil ? "block" : "none";
+      $("ep-senha-propria").value = "";
+      $("ep-exibir-escala").checked = Boolean(p.exibir_escala);
+
+      alternarCamposAdminEditarPerfil(p);
       $("modal-editar-usuario").style.display = "flex";
+
+      if (focarSenha && !ehOutroCoord) {
+        setTimeout(() => {
+          const alvoSenha = $("ep-papel").value === "admin" ? $("ep-senha") : $("ep-senha-propria");
+          if (alvoSenha && alvoSenha.offsetParent !== null && !alvoSenha.disabled) alvoSenha.focus();
+        }, 50);
+      }
     };
+
+    $("btn-minha-senha").addEventListener("click", () => {
+      if (!state.perfil?.id) return;
+      abrirModalEditar(state.perfil.id, true);
+    });
 
     $("btn-fechar-edit").addEventListener("click", () => {
       $("modal-editar-usuario").style.display = "none";
     });
 
     $("p-papel").addEventListener("change", alternarCamposAdminNovoPerfil);
+    $("ep-papel").addEventListener("change", () => {
+      const p = state.perfis.find((item) => item.id === $("ep-id").value);
+      alternarCamposAdminEditarPerfil(p);
+    });
+
+    $("busca-usuario").addEventListener("input", (e) => {
+      state.buscaUsuario = e.target.value;
+      renderUsuariosAdmin();
+    });
+
+    $("btn-limpar-busca").addEventListener("click", () => {
+      $("busca-usuario").value = "";
+      state.buscaUsuario = "";
+      renderUsuariosAdmin();
+      $("busca-usuario").focus();
+    });
 
     $("form-editar-perfil").addEventListener("submit", async (e) => {
       e.preventDefault();
       const id = $("ep-id").value;
+      const perfilAtual = state.perfis.find((item) => item.id === id);
+      const ehProprioPerfil = Boolean(state.perfil && state.perfil.id === id);
+      const ehOutroCoord = !ehProprioPerfil && ehCoordenador(perfilAtual);
+      const papel = $("ep-papel").value;
+
       const payload = {
         nome: $("ep-nome").value,
-        papel: $("ep-papel").value,
+        papel,
         turno: $("ep-turno").value,
         horario: $("ep-horario").value.trim() || null,
         email: $("ep-email").value || null,
         ativo: $("ep-ativo").value === "true",
       };
-      const novaSenha = $("ep-senha").value.trim();
-      if (novaSenha) payload.senha = novaSenha;
+
+      if (papel === "admin") {
+        payload.login = $("ep-login").value.trim() || null;
+        payload.exibir_escala = $("ep-exibir-escala").checked;
+        const senhaAdmin = $("ep-senha").value.trim();
+        if (senhaAdmin && !ehOutroCoord) payload.senha = senhaAdmin;
+      } else {
+        payload.exibir_escala = false;
+        const senhaPropria = $("ep-senha-propria").value.trim();
+        if (senhaPropria && !ehOutroCoord) payload.senha = senhaPropria;
+      }
 
       try {
         const atualizado = await api(`/api/perfis/${id}`, {
@@ -1412,7 +1563,7 @@
       const inicio = $("ferias-inicio").value;
       const fim = $("ferias-fim").value;
       if (!funcionarioId || !inicio || !fim) {
-        toast("Selecione o funcionário, início e término.");
+        toast("Selecione o colaborador, início e término.");
         return;
       }
       if (inicio > fim) {
@@ -1468,17 +1619,19 @@
 
     $("form-novo-perfil").addEventListener("submit", async (e) => {
       e.preventDefault();
+      const papel = $("p-papel").value;
       try {
         const criado = await api("/api/perfis", {
           method: "POST",
           body: JSON.stringify({
             nome: $("p-nome").value,
-            papel: $("p-papel").value,
+            papel,
             turno: $("p-turno").value,
             horario: $("p-horario").value.trim() || null,
             email: $("p-email").value || null,
-            login: $("p-login").value || null,
-            senha: $("p-senha").value || null,
+            login: papel === "admin" ? ($("p-login").value.trim() || null) : null,
+            senha: papel === "admin" ? ($("p-senha").value || null) : null,
+            exibir_escala: papel === "admin" ? $("p-exibir-escala").checked : false,
           }),
         });
         e.target.reset();

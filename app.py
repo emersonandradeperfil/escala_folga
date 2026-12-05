@@ -59,8 +59,40 @@ ORDEM_PERIODO = {
 }
 
 
-def eh_coordenador_master(doc: dict) -> bool:
+def eh_coordenador(doc: dict | None) -> bool:
+    if not doc:
+        return False
+    if doc.get("coordenador") is True or doc.get("master") is True:
+        return True
+    papel = str(doc.get("papel") or "").strip().lower()
+    cargo = str(doc.get("cargo") or "").strip().lower()
+    return papel == "coordenador" or cargo == "coordenador"
+
+
+def eh_coordenador_master(doc: dict | None) -> bool:
+    if not doc:
+        return False
     return bool(doc.get("coordenador") is True or doc.get("master") is True)
+
+
+def normalizar_minusculo(valor: str | None) -> str | None:
+    if valor is None:
+        return None
+    texto = " ".join(str(valor).strip().split()).lower()
+    return texto or None
+
+
+def aparece_na_escala_publica(doc: dict | None) -> bool:
+    if not doc or doc.get("ativo", True) is False:
+        return False
+    if eh_coordenador_master(doc):
+        return False
+    papel = str(doc.get("papel") or "").strip().lower()
+    if papel == "funcionario":
+        return True
+    if papel == "admin":
+        return bool(doc.get("exibir_escala") is True)
+    return False
 
 
 def normalizar_status_escala(status_raw: str | None) -> str:
@@ -118,8 +150,10 @@ def serializar_doc(doc: dict | None) -> dict | None:
     item = dict(doc)
     if "_id" in item:
         item["id"] = str(item.pop("_id"))
-    item.pop("senha_hash", None)
-    item.pop("senha", None)
+    tem_hash = bool(item.pop("senha_hash", None))
+    tem_legada = bool(item.pop("senha", None))
+    if "papel" in item:
+        item["tem_senha"] = tem_hash or tem_legada
     if "status" in item:
         item["status"] = normalizar_status_escala(item["status"])
     for k, v in list(item.items()):
@@ -303,13 +337,13 @@ def obter_status_efetivo_dia(funcionario_id: str, data: str) -> str:
 
 
 def contar_cobertura_dia(data: str, turno: str | None = None, setor: str | None = None) -> int:
-    filtro_perf = {"papel": "funcionario", "ativo": {"$ne": False}}
+    filtro_perf = {"ativo": {"$ne": False}}
     if turno:
         filtro_perf["turno"] = turno
     if setor and setor != "geral":
         filtro_perf["setor"] = setor
 
-    funcionarios = [f for f in col_perfil.find(filtro_perf, {"_id": 1, "coordenador": 1, "master": 1}) if not eh_coordenador_master(f)]
+    funcionarios = [f for f in col_perfil.find(filtro_perf) if aparece_na_escala_publica(f)]
     if not funcionarios:
         return 0
 
@@ -425,27 +459,17 @@ def login_admin():
 @exigir_usuario
 def listar_perfis():
     u = request.usuario_atual
+    u_id = str(u["_id"])
     if u.get("papel") == "admin":
-        brutos = [d for d in col_perfil.find({}) if not eh_coordenador_master(d)]
+        brutos = [
+            d for d in col_perfil.find({})
+            if (not eh_coordenador_master(d) or str(d["_id"]) == u_id)
+        ]
         brutos.sort(key=chave_ordenacao_perfil)
         docs = [serializar_doc(d) for d in brutos]
         return jsonify({"total": len(docs), "perfis": docs}), 200
 
-    filtro = {"papel": "funcionario", "ativo": {"$ne": False}}
-    projecao = {
-        "nome": 1,
-        "email": 1,
-        "matricula": 1,
-        "papel": 1,
-        "setor": 1,
-        "turno": 1,
-        "horario": 1,
-        "ordem": 1,
-        "ativo": 1,
-        "coordenador": 1,
-        "master": 1,
-    }
-    brutos = [d for d in col_perfil.find(filtro, projecao) if not eh_coordenador_master(d)]
+    brutos = [d for d in col_perfil.find({"ativo": {"$ne": False}}) if aparece_na_escala_publica(d)]
     brutos.sort(key=chave_ordenacao_perfil)
     docs = [serializar_doc(d) for d in brutos]
     return jsonify({"total": len(docs), "perfis": docs}), 200
@@ -456,11 +480,11 @@ def listar_perfis():
 def criar_perfil():
     u = request.usuario_atual
     dados = request.get_json(silent=True) or {}
-    nome = str(dados.get("nome", "")).strip()
-    papel = str(dados.get("papel", "funcionario")).strip().lower()
-    email = str(dados.get("email", "")).strip().lower() or None
-    matricula = str(dados.get("matricula", "")).strip() or None
-    login_val = str(dados.get("login", "")).strip().lower() or None
+    nome = normalizar_minusculo(dados.get("nome"))
+    papel = normalizar_minusculo(dados.get("papel", "funcionario")) or "funcionario"
+    email = normalizar_minusculo(dados.get("email"))
+    matricula = normalizar_minusculo(dados.get("matricula"))
+    login_val = normalizar_minusculo(dados.get("login"))
     senha = str(dados.get("senha", "")).strip()
 
     if not nome or papel not in {"admin", "funcionario"}:
@@ -481,10 +505,14 @@ def criar_perfil():
     if login_val and col_perfil.find_one({"login": login_val}):
         return jsonify({"erro": "Já existe um cadastro com este login."}), 409
 
+    horario_limpo = normalizar_minusculo(dados.get("horario"))
     turno_norm, horario_final = normalizar_periodo_e_horario(
-        dados.get("turno"), dados.get("horario")
+        dados.get("turno"), horario_limpo
     )
+    horario_final = normalizar_minusculo(horario_final)
     total_existentes = col_perfil.count_documents({"papel": "funcionario", "ativo": {"$ne": False}})
+    # Apenas o coordenador pode cadastrar um admin já marcado para exibir na escala
+    exibir_escala = bool(dados.get("exibir_escala", False)) if (papel == "admin" and eh_coordenador(u)) else False
 
     novo = {
         "nome": nome,
@@ -493,14 +521,16 @@ def criar_perfil():
         "papel": papel,
         "turno": turno_norm,
         "horario": horario_final,
+        "exibir_escala": exibir_escala,
         "ordem": total_existentes + 1,
         "ativo": bool(dados.get("ativo", True)),
         "criado_em": agora_iso(),
     }
     if login_val:
         novo["login"] = login_val
-    if dados.get("setor") and str(dados.get("setor")).strip():
-        novo["setor"] = str(dados.get("setor")).strip()
+    setor_limpo = normalizar_minusculo(dados.get("setor"))
+    if setor_limpo:
+        novo["setor"] = setor_limpo
     if senha:
         novo["senha_hash"] = generate_password_hash(senha)
 
@@ -517,7 +547,14 @@ def criar_perfil():
     registrar_auditoria(
         str(u["_id"]), u.get("nome", ""), u.get("papel", ""),
         "criar_perfil", "perfil", str(res.inserted_id),
-        {"nome": nome, "papel": papel, "matricula": novo.get("matricula"), "turno": turno_norm, "horario": horario_final}
+        {
+            "nome": nome,
+            "papel": papel,
+            "matricula": novo.get("matricula"),
+            "turno": turno_norm,
+            "horario": horario_final,
+            "exibir_escala": exibir_escala,
+        }
     )
     return jsonify(serializar_doc(novo)), 201
 
@@ -567,16 +604,20 @@ def atualizar_perfil(perfil_id: str):
     if not atual:
         return jsonify({"erro": "Perfil não encontrado."}), 404
 
+    eh_proprio = str(u["_id"]) == perfil_id
+    ator_eh_coord = eh_coordenador(u)
+    alvo_eh_coord = eh_coordenador(atual)
+
+    if alvo_eh_coord and not eh_proprio:
+        return jsonify({"erro": "Não é permitido editar outro coordenador."}), 403
+
     dados = request.get_json(silent=True) or {}
     campos = {}
     remover_campos = {}
 
     for campo in ("nome", "email", "matricula", "login", "setor", "horario"):
         if campo in dados:
-            val = str(dados[campo]).strip() if dados[campo] is not None else None
-            if campo in {"login", "email"} and val:
-                val = val.lower()
-            campos[campo] = val or None
+            campos[campo] = normalizar_minusculo(dados[campo])
 
     if "ordem" in dados and dados["ordem"] is not None:
         try:
@@ -588,7 +629,7 @@ def atualizar_perfil(perfil_id: str):
         turno_norm, horario_padrao = normalizar_periodo_e_horario(dados.get("turno"))
         campos["turno"] = turno_norm
         if "horario" not in dados or not str(dados.get("horario") or "").strip():
-            campos["horario"] = atual.get("horario") or horario_padrao
+            campos["horario"] = normalizar_minusculo(atual.get("horario") or horario_padrao)
 
     if "matricula" in campos and campos["matricula"]:
         dup_mat = col_perfil.find_one({"matricula": campos["matricula"], "_id": {"$ne": oid}})
@@ -604,14 +645,31 @@ def atualizar_perfil(perfil_id: str):
         novo_papel = str(dados["papel"]).strip().lower()
         if novo_papel not in {"admin", "funcionario"}:
             return jsonify({"erro": "Papel inválido ('admin' ou 'funcionario')."}), 400
+        if alvo_eh_coord and novo_papel != "admin":
+            return jsonify({"erro": "Não é permitido rebaixar o papel do coordenador."}), 403
         campos["papel"] = novo_papel
 
+    papel_efetivo = campos.get("papel", str(atual.get("papel") or "funcionario").lower())
+    if "exibir_escala" in dados:
+        if papel_efetivo != "admin" or alvo_eh_coord:
+            campos["exibir_escala"] = False
+        else:
+            novo_exibir = bool(dados["exibir_escala"])
+            atual_exibir = bool(atual.get("exibir_escala", False))
+            if novo_exibir != atual_exibir and not ator_eh_coord and not eh_proprio:
+                return jsonify({"erro": "Apenas o coordenador ou o próprio administrador pode alterar a exibição na escala."}), 403
+            campos["exibir_escala"] = novo_exibir
+    elif papel_efetivo == "funcionario":
+        campos["exibir_escala"] = False
+
     if "ativo" in dados:
+        if alvo_eh_coord and bool(dados["ativo"]) is False:
+            return jsonify({"erro": "Não é permitido desativar o coordenador."}), 403
         campos["ativo"] = bool(dados["ativo"])
 
     if "senha" in dados and str(dados["senha"]).strip():
-        if str(u["_id"]) != perfil_id:
-            return jsonify({"erro": "Você só pode alterar a sua própria senha."}), 403
+        if not ator_eh_coord and not eh_proprio:
+            return jsonify({"erro": "Apenas o coordenador pode alterar a senha de outros usuários."}), 403
         campos["senha_hash"] = generate_password_hash(str(dados["senha"]).strip())
         remover_campos["senha"] = ""
 
@@ -843,15 +901,26 @@ def escala_publica():
 
     brutos = [
         d for d in col_perfil.find(
-            {"papel": "funcionario", "ativo": {"$ne": False}},
-            {"nome": 1, "email": 1, "matricula": 1, "turno": 1, "horario": 1, "setor": 1, "ordem": 1, "coordenador": 1, "master": 1},
+            {"ativo": {"$ne": False}},
+            {
+                "nome": 1,
+                "email": 1,
+                "matricula": 1,
+                "papel": 1,
+                "turno": 1,
+                "horario": 1,
+                "setor": 1,
+                "ordem": 1,
+                "exibir_escala": 1,
+                "coordenador": 1,
+                "master": 1,
+            },
         )
-        if not eh_coordenador_master(d)
+        if aparece_na_escala_publica(d)
     ]
     brutos.sort(key=chave_ordenacao_perfil)
     funcionarios = [serializar_doc(d) for d in brutos]
 
-    # Meses com alguma alteração (F, FF, FE, FA, FB, etc.) + mês atual sempre liberado
     mes_atual = hoje_local_iso()[:7]
     meses_set = {mes_atual}
     for reg in col_escalas.find(
