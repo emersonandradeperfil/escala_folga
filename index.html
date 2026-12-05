@@ -1227,7 +1227,7 @@
             tipo,
             data_alvo: state.diaSelecionado,
             colega_alvo_id: tipo === "troca" ? ($("sol-colega-id").value || null) : null,
-            data_troca: tipo === "troca" ? ($("sol-data-troca").value || null) : null,
+            data_troca: tipo === "troca" ? ($("sol-data-troca")?.value || null) : null,
             mensagem: $("sol-msg").value.trim() || null,
           }),
         });
