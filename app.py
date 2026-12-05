@@ -46,10 +46,10 @@ TIPOS_SOLICITACAO_VALIDOS = {"folga", "troca"}
 STATUS_SOLICITACAO_VALIDOS = {"pendente", "aprovada", "recusada", "cancelada"}
 
 HORARIOS_PERIODO = {
-    "manhã": ("Manhã", "08:00-17:00"),
-    "manha": ("Manhã", "08:00-17:00"),
-    "tarde": ("Tarde", "14:00-23:00"),
-    "madrugada": ("Madrugada", "20:00-05:00"),
+    "manhã": ("Manhã", "08:00 às 17:00"),
+    "manha": ("Manhã", "08:00 às 17:00"),
+    "tarde": ("Tarde", "14:00 às 23:00"),
+    "madrugada": ("Madrugada", "20:00 às 05:00"),
 }
 ORDEM_PERIODO = {
     "manhã": 1,
@@ -81,6 +81,57 @@ def normalizar_minusculo(valor: str | None) -> str | None:
     texto = " ".join(str(valor).strip().split()).lower()
     return texto or None
 
+CONECTORES_NOME = {"de", "da", "do", "das", "dos", "e"}
+
+
+def formatar_nome_proprio(valor: str | None) -> str | None:
+    if valor is None:
+        return None
+    limpo = " ".join(str(valor).strip().split())
+    if not limpo:
+        return None
+
+    def _cap_parte(parte: str) -> str:
+        if not parte:
+            return parte
+        return "-".join(
+            sub[:1].upper() + sub[1:].lower() if sub else ""
+            for sub in parte.split("-")
+        )
+
+    palavras = limpo.split(" ")
+    resultado = []
+    for idx, palavra in enumerate(palavras):
+        low = palavra.lower()
+        if idx > 0 and low in CONECTORES_NOME:
+            resultado.append(low)
+        else:
+            resultado.append(_cap_parte(palavra))
+    return " ".join(resultado)
+
+
+def formatar_horario_padrao(
+    horario_raw: str | None,
+    entrada_raw: str | None = None,
+    saida_raw: str | None = None,
+    turno_raw: str | None = None,
+) -> str:
+    ent = str(entrada_raw or "").strip()
+    sai = str(saida_raw or "").strip()
+    if ent and sai:
+        return f"{ent} às {sai}"
+
+    texto = str(horario_raw or "").strip()
+    if texto:
+        partes = re.split(r"\s*(?:às|as|-)\s*", texto, maxsplit=1, flags=re.IGNORECASE)
+        if len(partes) == 2 and partes[0].strip() and partes[1].strip():
+            return f"{partes[0].strip()} às {partes[1].strip()}"
+        return texto
+
+    chave = str(turno_raw or "").strip().lower()
+    _, padrao = HORARIOS_PERIODO.get(chave, ("Manhã", "08:00 às 17:00"))
+    return formatar_horario_padrao(padrao)
+
 
 def aparece_na_escala_publica(doc: dict | None) -> bool:
     if not doc or doc.get("ativo", True) is False:
@@ -102,10 +153,15 @@ def normalizar_status_escala(status_raw: str | None) -> str:
     return st
 
 
-def normalizar_periodo_e_horario(turno_raw: str | None, horario_raw: str | None = None) -> tuple[str, str]:
+def normalizar_periodo_e_horario(
+    turno_raw: str | None,
+    horario_raw: str | None = None,
+    entrada_raw: str | None = None,
+    saida_raw: str | None = None,
+) -> tuple[str, str]:
     chave = str(turno_raw or "").strip().lower()
-    turno_norm, horario_padrao = HORARIOS_PERIODO.get(chave, ("Manhã", "08:00-17:00"))
-    horario_final = str(horario_raw or "").strip() or horario_padrao
+    turno_norm, horario_padrao = HORARIOS_PERIODO.get(chave, ("Manhã", "08:00 às 17:00"))
+    horario_final = formatar_horario_padrao(horario_raw, entrada_raw, saida_raw, turno_norm)
     return (turno_norm, horario_final)
 
 
@@ -480,7 +536,7 @@ def listar_perfis():
 def criar_perfil():
     u = request.usuario_atual
     dados = request.get_json(silent=True) or {}
-    nome = normalizar_minusculo(dados.get("nome"))
+    nome = formatar_nome_proprio(dados.get("nome"))
     papel = normalizar_minusculo(dados.get("papel", "funcionario")) or "funcionario"
     email = normalizar_minusculo(dados.get("email"))
     matricula = normalizar_minusculo(dados.get("matricula"))
@@ -505,11 +561,12 @@ def criar_perfil():
     if login_val and col_perfil.find_one({"login": login_val}):
         return jsonify({"erro": "Já existe um cadastro com este login."}), 409
 
-    horario_limpo = normalizar_minusculo(dados.get("horario"))
     turno_norm, horario_final = normalizar_periodo_e_horario(
-        dados.get("turno"), horario_limpo
+        dados.get("turno"),
+        dados.get("horario"),
+        dados.get("entrada"),
+        dados.get("saida"),
     )
-    horario_final = normalizar_minusculo(horario_final)
     total_existentes = col_perfil.count_documents({"papel": "funcionario", "ativo": {"$ne": False}})
     # Apenas o coordenador pode cadastrar um admin já marcado para exibir na escala
     exibir_escala = bool(dados.get("exibir_escala", False)) if (papel == "admin" and eh_coordenador(u)) else False
@@ -615,9 +672,12 @@ def atualizar_perfil(perfil_id: str):
     campos = {}
     remover_campos = {}
 
-    for campo in ("nome", "email", "matricula", "login", "setor", "horario"):
+    for campo in ("email", "matricula", "login", "setor"):
         if campo in dados:
             campos[campo] = normalizar_minusculo(dados[campo])
+
+    if "nome" in dados:
+        campos["nome"] = formatar_nome_proprio(dados["nome"])
 
     if "ordem" in dados and dados["ordem"] is not None:
         try:
@@ -625,11 +685,26 @@ def atualizar_perfil(perfil_id: str):
         except (ValueError, TypeError):
             pass
 
-    if "turno" in dados:
-        turno_norm, horario_padrao = normalizar_periodo_e_horario(dados.get("turno"))
-        campos["turno"] = turno_norm
-        if "horario" not in dados or not str(dados.get("horario") or "").strip():
-            campos["horario"] = normalizar_minusculo(atual.get("horario") or horario_padrao)
+    if any(k in dados for k in ("turno", "horario", "entrada", "saida")):
+        turno_base = dados.get("turno") if "turno" in dados else atual.get("turno")
+        horario_base = dados.get("horario") if "horario" in dados else atual.get("horario")
+        entrada_val = str(dados.get("entrada") or "").strip()
+        saida_val = str(dados.get("saida") or "").strip()
+        if entrada_val or saida_val:
+            turno_norm, horario_final = normalizar_periodo_e_horario(
+                turno_base,
+                None,
+                entrada_val or None,
+                saida_val or None,
+            )
+        else:
+            turno_norm, horario_final = normalizar_periodo_e_horario(
+                turno_base,
+                horario_base,
+            )
+        if "turno" in dados:
+            campos["turno"] = turno_norm
+        campos["horario"] = horario_final
 
     if "matricula" in campos and campos["matricula"]:
         dup_mat = col_perfil.find_one({"matricula": campos["matricula"], "_id": {"$ne": oid}})

@@ -457,6 +457,19 @@
     .row-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 4px; }
     .grid-2 { display: grid; gap: 14px; grid-template-columns: 1fr; min-width: 0; }
     @media (min-width: 860px) { .grid-2 { grid-template-columns: 1fr 1fr; gap: 16px; } }
+    .horario-2cols {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .field-mini {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: var(--muted);
+    }
     .form-2 { display: grid; gap: 10px; grid-template-columns: 1fr; }
     @media (min-width: 560px) { .form-2 { grid-template-columns: 1fr 1fr; } }
     .span-full { grid-column: 1 / -1; }
@@ -668,7 +681,14 @@
             <option value="Tarde">Tarde</option>
             <option value="Madrugada">Madrugada</option>
           </select>
-          <input id="p-horario" placeholder="Horário (ex.: 06:00-15:00)" />
+          <div class="horario-2cols">
+            <label class="field-mini">Entrada
+              <input id="p-entrada" type="time" value="08:00" />
+            </label>
+            <label class="field-mini">Saída
+              <input id="p-saida" type="time" value="17:00" />
+            </label>
+          </div>
 
           <input id="p-email" type="email" placeholder="E-mail (opcional / informativo)" class="span-full" />
 
@@ -728,7 +748,14 @@
           <option value="Tarde">Tarde</option>
           <option value="Madrugada">Madrugada</option>
         </select>
-        <input id="ep-horario" placeholder="Horário (ex.: 06:00-15:00)" />
+        <div class="horario-2cols">
+          <label class="field-mini">Entrada
+            <input id="ep-entrada" type="time" />
+          </label>
+          <label class="field-mini">Saída
+            <input id="ep-saida" type="time" />
+          </label>
+        </div>
 
         <input id="ep-email" type="email" placeholder="E-mail (opcional / informativo)" />
         <select id="ep-ativo">
@@ -911,8 +938,57 @@
       if (atual && funcs.some((f) => f.id === atual)) sel.value = atual;
     }
 
+    const CONECTORES_NOME = new Set(["de", "da", "do", "das", "dos", "e"]);
+
+    function formatarNomeProprio(nome) {
+      const limpo = String(nome || "").trim().replace(/\s+/g, " ");
+      if (!limpo) return "";
+      const capParte = (parte) =>
+        parte
+          .split("-")
+          .map((sub) => (sub ? sub.charAt(0).toUpperCase() + sub.slice(1).toLowerCase() : ""))
+          .join("-");
+      return limpo
+        .split(" ")
+        .map((palavra, idx) => {
+          const low = palavra.toLowerCase();
+          if (idx > 0 && CONECTORES_NOME.has(low)) return low;
+          return capParte(palavra);
+        })
+        .join(" ");
+    }
+
+    function separarEntradaSaida(horarioStr, turnoStr = "Manhã") {
+      const padraoPorTurno = {
+        "Manhã": ["08:00", "17:00"],
+        "Tarde": ["14:00", "23:00"],
+        "Madrugada": ["20:00", "05:00"],
+      };
+      const [defEnt, defSai] = padraoPorTurno[normalizarTurnoSelect(turnoStr)] || ["08:00", "17:00"];
+      const txt = String(horarioStr || "").trim();
+      if (!txt) return { entrada: defEnt, saida: defSai };
+      const partes = txt.split(/\s*(?:às|as|-)\s*/i);
+      if (partes.length >= 2 && partes[0].trim() && partes[1].trim()) {
+        return { entrada: partes[0].trim().slice(0, 5), saida: partes[1].trim().slice(0, 5) };
+      }
+      return { entrada: defEnt, saida: defSai };
+    }
+
+    function montarHorarioPadrao(entrada, saida) {
+      const e = String(entrada || "").trim();
+      const s = String(saida || "").trim();
+      if (e && s) return `${e} às ${s}`;
+      return e || s || null;
+    }
+
     function formatarHorarioTurno(hor) {
-      return (hor || "").replace(/\s*-\s*/g, " às ").trim();
+      const txt = String(hor || "").trim();
+      if (!txt) return "";
+      const partes = txt.split(/\s*(?:às|as|-)\s*/i);
+      if (partes.length >= 2 && partes[0].trim() && partes[1].trim()) {
+        return `${partes[0].trim()} às ${partes[1].trim()}`;
+      }
+      return txt;
     }
 
     async function carregarDadosAdmin() {
@@ -1443,11 +1519,13 @@
       const ehProprioPerfil = Boolean(state.perfil && state.perfil.id === p.id);
       const ehOutroCoord = !ehProprioPerfil && ehCoordenador(p);
 
+      const { entrada, saida } = separarEntradaSaida(p.horario, turnoNorm);
       $("ep-id").value = p.id;
-      $("ep-nome").value = p.nome || "";
+      $("ep-nome").value = formatarNomeProprio(p.nome || "");
       $("ep-papel").value = p.papel === "admin" ? "admin" : "funcionario";
       $("ep-turno").value = turnoNorm;
-      $("ep-horario").value = p.horario || "";
+      $("ep-entrada").value = entrada;
+      $("ep-saida").value = saida;
       $("ep-email").value = p.email || "";
       $("ep-ativo").value = String(p.ativo !== false);
       $("ep-login").value = p.login || "";
@@ -1501,11 +1579,19 @@
       const ehOutroCoord = !ehProprioPerfil && ehCoordenador(perfilAtual);
       const papel = $("ep-papel").value;
 
+      const entradaEdit = $("ep-entrada").value.trim();
+      const saidaEdit = $("ep-saida").value.trim();
+      const horarioEdit = montarHorarioPadrao(entradaEdit, saidaEdit);
+      const nomeEdit = formatarNomeProprio($("ep-nome").value);
+      $("ep-nome").value = nomeEdit;
+
       const payload = {
-        nome: $("ep-nome").value,
+        nome: nomeEdit,
         papel,
         turno: $("ep-turno").value,
-        horario: $("ep-horario").value.trim() || null,
+        entrada: entradaEdit || null,
+        saida: saidaEdit || null,
+        horario: horarioEdit,
         email: $("ep-email").value || null,
         ativo: $("ep-ativo").value === "true",
       };
@@ -1620,14 +1706,21 @@
     $("form-novo-perfil").addEventListener("submit", async (e) => {
       e.preventDefault();
       const papel = $("p-papel").value;
+      const entradaNovo = $("p-entrada").value.trim();
+      const saidaNovo = $("p-saida").value.trim();
+      const horarioNovo = montarHorarioPadrao(entradaNovo, saidaNovo);
+      const nomeNovo = formatarNomeProprio($("p-nome").value);
+      $("p-nome").value = nomeNovo;
       try {
         const criado = await api("/api/perfis", {
           method: "POST",
           body: JSON.stringify({
-            nome: $("p-nome").value,
+            nome: nomeNovo,
             papel,
             turno: $("p-turno").value,
-            horario: $("p-horario").value.trim() || null,
+            entrada: entradaNovo || null,
+            saida: saidaNovo || null,
+            horario: horarioNovo,
             email: $("p-email").value || null,
             login: papel === "admin" ? ($("p-login").value.trim() || null) : null,
             senha: papel === "admin" ? ($("p-senha").value || null) : null,
@@ -1635,6 +1728,8 @@
           }),
         });
         e.target.reset();
+        $("p-entrada").value = "08:00";
+        $("p-saida").value = "17:00";
         alternarCamposAdminNovoPerfil();
         toast(criado.matricula ? `Cadastro salvo. Matrícula: ${criado.matricula}` : "Cadastro salvo.");
         await carregarDadosAdmin();
