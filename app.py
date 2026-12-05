@@ -6,6 +6,7 @@ Coleções: perfil, ciclos, escalas, solicitacoes, auditoria, feriados
 from datetime import date, datetime, timedelta, timezone
 from functools import wraps
 import os
+import re
 from bson import ObjectId
 from bson.errors import InvalidId
 from dotenv import load_dotenv
