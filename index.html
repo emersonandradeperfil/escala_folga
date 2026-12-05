@@ -316,7 +316,7 @@
     table.matrix {
       border-collapse: collapse;
       width: 100%;
-      min-width: 820px;
+      min-width: 1010px;
       font-size: 0.82rem;
     }
     table.matrix th, table.matrix td {
@@ -371,6 +371,13 @@
       font-variant-numeric: tabular-nums;
     }
 
+    table.matrix th.stat-f { background: var(--c-f); width: 30px; }
+    table.matrix th.stat-ff { background: var(--c-ff); width: 30px; }
+    table.matrix th.stat-fe { background: var(--c-fe); width: 30px; }
+    table.matrix th.stat-fa { background: var(--c-fa); width: 30px; }
+    table.matrix th.stat-fb { background: var(--c-fb); width: 32px; }
+    table.matrix th.stat-t { background: var(--c-trab); width: 32px; }
+    table.matrix td.stat-val { font-weight: 600; width: 32px; font-variant-numeric: tabular-nums; }
     table.matrix th.day-head {
       min-width: 34px;
       line-height: 1.15;
@@ -927,6 +934,8 @@
           }).join("");
 
           const linhas = lista.map((func) => {
+            let cF = 0, cFF = 0, cFE = 0, cFA = 0, cFB = 0, cT = 0;
+
             const celulas = Array.from({ length: totalDias }, (_, i) => {
               const dia = i + 1;
               const iso = `${state.ano}-${String(state.mes + 1).padStart(2, "0")}-${String(dia).padStart(2, "0")}`;
@@ -937,27 +946,48 @@
               const stRaw = esc ? esc.status : "trabalho";
               const st = (stRaw === "hora_extra" || stRaw === "HE") ? "FB" : stRaw;
 
-              const texto = CODIGOS_ESPECIAIS.has(st) ? st : "T";
+              if (st === "F" || st === "folga") cF++;
+              else if (st === "FF") cFF++;
+              else if (st === "FE" || st === "ferias") cFE++;
+              else if (st === "FA") cFA++;
+              else if (st === "FB") cFB++;
+
+              const ehAusencia = CODIGOS_ESPECIAIS.has(st) || st === "folga" || st === "ferias" || st === "atestado";
+              if (!ehAusencia) {
+                cT++;
+              }
+
+              const texto = ["F", "FF", "FE", "FA", "FB"].includes(st) ? st : "T";
               const cls = [
                 "cell-day",
                 isWknd ? "weekend" : "",
                 isFer ? "holiday" : "",
-                CODIGOS_ESPECIAIS.has(st) ? `code-${st}` : "",
+                texto ? `code-${st}` : "",
               ].filter(Boolean).join(" ");
 
               return `<td class="${cls}" title="${func.nome} · ${formatarDataBr(iso)}">${texto}</td>`;
             }).join("");
 
             const horFmt = formatarHorarioTurno(func.horario);
+            const subInfo = [
+              func.matricula ? `${func.matricula}` : "",
+              horFmt,
+            ].filter(Boolean).join(" · ");
 
             return `
               <tr>
-                <td class="col-name" title="${func.nome}${horFmt ? ` · ${horFmt}` : ""}">
+                <td class="col-name" title="${func.nome}${subInfo ? ` · ${subInfo}` : ""}">
                   <div class="colab-info">
                     <span class="colab-nome">${func.nome}</span>
-                    ${horFmt ? `<span class="colab-sub">${horFmt}</span>` : ""}
+                    ${subInfo ? `<span class="colab-sub">${subInfo}</span>` : ""}
                   </div>
                 </td>
+                <td class="stat-val">${cT}</td>
+                <td class="stat-val">${cF}</td>
+                <td class="stat-val">${cFF}</td>
+                <td class="stat-val">${cFE}</td>
+                <td class="stat-val">${cFA}</td>
+                <td class="stat-val">${cFB}</td>
                 ${celulas}
               </tr>
             `;
@@ -973,6 +1003,12 @@
                   <thead>
                     <tr>
                       <th class="col-name">Colaborador</th>
+                      <th class="stat-t">T</th>
+                      <th class="stat-f">F</th>
+                      <th class="stat-ff">FF</th>
+                      <th class="stat-fe">FE</th>
+                      <th class="stat-fa">FA</th>
+                      <th class="stat-fb">FB</th>
                       ${headDias}
                     </tr>
                   </thead>
