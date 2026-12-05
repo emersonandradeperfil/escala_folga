@@ -1481,9 +1481,10 @@
     }
 
     function alternarCamposAdminEditarPerfil(perfilAtual) {
-      const isAdmin = $("ep-papel").value === "admin";
       const alvoId = $("ep-id").value;
       const ehProprioPerfil = Boolean(state.perfil && state.perfil.id === alvoId);
+      $("ep-papel").disabled = ehProprioPerfil;
+      const isAdmin = $("ep-papel").value === "admin";
       const ehOutroCoord = !ehProprioPerfil && ehCoordenador(perfilAtual);
 
       $("ep-admin-campos").style.display = isAdmin ? "grid" : "none";
@@ -1585,9 +1586,14 @@
       const nomeEdit = formatarNomeProprio($("ep-nome").value);
       $("ep-nome").value = nomeEdit;
 
+      const papelFinal = ehProprioPerfil
+        ? (perfilAtual?.papel === "admin" ? "admin" : "funcionario")
+        : papel;
+      $("ep-papel").value = papelFinal;
+
       const payload = {
         nome: nomeEdit,
-        papel,
+        papel: papelFinal,
         turno: $("ep-turno").value,
         entrada: entradaEdit || null,
         saida: saidaEdit || null,
@@ -1596,7 +1602,7 @@
         ativo: $("ep-ativo").value === "true",
       };
 
-      if (papel === "admin") {
+      if (papelFinal === "admin") {
         payload.login = $("ep-login").value.trim() || null;
         payload.exibir_escala = $("ep-exibir-escala").checked;
         const senhaAdmin = $("ep-senha").value.trim();

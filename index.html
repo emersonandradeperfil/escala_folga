@@ -758,7 +758,13 @@
     }
 
     function formatarHorarioTurno(hor) {
-      return (hor || "").replace(/\s*-\s*/g, " às ").trim();
+      const txt = String(hor || "").trim();
+      if (!txt) return "";
+      const partes = txt.split(/\s*(?:às|as|-)\s*/i);
+      if (partes.length >= 2 && partes[0].trim() && partes[1].trim()) {
+        return `${partes[0].trim()} às ${partes[1].trim()}`;
+      }
+      return txt;
     }
 
     function formatarDataBr(iso) {

@@ -720,6 +720,9 @@ def atualizar_perfil(perfil_id: str):
         novo_papel = str(dados["papel"]).strip().lower()
         if novo_papel not in {"admin", "funcionario"}:
             return jsonify({"erro": "Papel inválido ('admin' ou 'funcionario')."}), 400
+        papel_atual = str(atual.get("papel") or "funcionario").strip().lower()
+        if eh_proprio and novo_papel != papel_atual:
+            return jsonify({"erro": "Não é permitido alterar o próprio perfil/papel."}), 403
         if alvo_eh_coord and novo_papel != "admin":
             return jsonify({"erro": "Não é permitido rebaixar o papel do coordenador."}), 403
         campos["papel"] = novo_papel
