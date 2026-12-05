@@ -304,14 +304,6 @@
       text-transform: uppercase;
       color: #0f172a;
     }
-    .count-pill {
-      background: var(--navy);
-      color: #fff;
-      font-size: 0.76rem;
-      font-weight: 700;
-      padding: 3px 10px;
-      border-radius: 999px;
-    }
     .table-scroll {
       width: 100%;
       max-width: 100%;
@@ -324,7 +316,7 @@
     table.matrix {
       border-collapse: collapse;
       width: 100%;
-      min-width: 1010px;
+      min-width: 820px;
       font-size: 0.82rem;
     }
     table.matrix th, table.matrix td {
@@ -378,14 +370,6 @@
       text-overflow: ellipsis;
       font-variant-numeric: tabular-nums;
     }
-
-    table.matrix th.stat-f { background: var(--c-f); width: 30px; }
-    table.matrix th.stat-ff { background: var(--c-ff); width: 30px; }
-    table.matrix th.stat-fe { background: var(--c-fe); width: 30px; }
-    table.matrix th.stat-fa { background: var(--c-fa); width: 30px; }
-    table.matrix th.stat-fb { background: var(--c-fb); width: 32px; }
-    table.matrix th.stat-t { background: var(--c-trab); width: 32px; }
-    table.matrix td.stat-val { font-weight: 600; width: 32px; }
 
     table.matrix th.day-head {
       min-width: 34px;
@@ -612,7 +596,7 @@
           </form>
 
           <span id="lbl-usuario-logado" class="user-badge" style="display:none;"></span>
-          <button type="button" class="btn secondary sm" id="btn-admin">Admin</button>
+          <button type="button" class="btn sm" id="btn-admin">Admin</button>
           <button type="button" class="btn secondary sm" id="btn-sair-header" style="display:none;">Sair</button>
         </div>
       </div>
@@ -694,10 +678,6 @@
                 <option value="">Selecione...</option>
               </select>
             </div>
-            <!-- <div class="field-group" style="margin-bottom:0;">
-              <label for="sol-data-troca">Data da troca (opcional)</label>
-              <input id="sol-data-troca" type="date" />
-            </div> -->
           </div>
 
           <div class="field-group">
@@ -742,7 +722,7 @@
     ];
     const DIAS_SEM = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
     const DIAS_SEM_CAL = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
-    const STATUS_AUSENCIA = new Set(["F", "folga", "FF", "FE", "ferias", "FA", "FB", "atestado", "feriado"]);
+    const CODIGOS_ESPECIAIS = new Set(["F", "FF", "FE", "FA", "FB"]);
 
     const SEQUENCIA_PERIODOS = [
       { chave: "manhã", rotulo: "MANHÃ" },
@@ -941,8 +921,6 @@
           }).join("");
 
           const linhas = lista.map((func) => {
-            let cF = 0, cFF = 0, cFE = 0, cFA = 0, cFB = 0, cT = 0;
-
             const celulas = Array.from({ length: totalDias }, (_, i) => {
               const dia = i + 1;
               const iso = `${state.ano}-${String(state.mes + 1).padStart(2, "0")}-${String(dia).padStart(2, "0")}`;
@@ -953,22 +931,12 @@
               const stRaw = esc ? esc.status : "trabalho";
               const st = (stRaw === "hora_extra" || stRaw === "HE") ? "FB" : stRaw;
 
-              if (st === "F" || st === "folga") cF++;
-              else if (st === "FF") cFF++;
-              else if (st === "FE" || st === "ferias") cFE++;
-              else if (st === "FA") cFA++;
-              else if (st === "FB") cFB++;
-
-              if (!STATUS_AUSENCIA.has(st)) {
-                cT++;
-              }
-
-              const texto = ["F", "FF", "FE", "FA", "FB"].includes(st) ? st : "";
+              const texto = CODIGOS_ESPECIAIS.has(st) ? st : "T";
               const cls = [
                 "cell-day",
                 isWknd ? "weekend" : "",
                 isFer ? "holiday" : "",
-                texto ? `code-${st}` : "",
+                CODIGOS_ESPECIAIS.has(st) ? `code-${st}` : "",
               ].filter(Boolean).join(" ");
 
               return `<td class="${cls}" title="${func.nome} · ${formatarDataBr(iso)}">${texto}</td>`;
@@ -984,12 +952,6 @@
                     ${horFmt ? `<span class="colab-sub">${horFmt}</span>` : ""}
                   </div>
                 </td>
-                <td class="stat-val">${cT}</td>
-                <td class="stat-val">${cF}</td>
-                <td class="stat-val">${cFF}</td>
-                <td class="stat-val">${cFE}</td>
-                <td class="stat-val">${cFA}</td>
-                <td class="stat-val">${cFB}</td>
                 ${celulas}
               </tr>
             `;
@@ -999,19 +961,12 @@
             <div class="shift-block">
               <div class="shift-header">
                 <span class="shift-title">${periodo.rotulo}</span>
-                <span class="count-pill">${lista.length}</span>
               </div>
               <div class="table-scroll" data-turno="${periodo.chave}">
                 <table class="matrix">
                   <thead>
                     <tr>
                       <th class="col-name">Colaborador</th>
-                      <th class="stat-t">T</th>
-                      <th class="stat-f">F</th>
-                      <th class="stat-ff">FF</th>
-                      <th class="stat-fe">FE</th>
-                      <th class="stat-fa">FA</th>
-                      <th class="stat-fb">FB</th>
                       ${headDias}
                     </tr>
                   </thead>
